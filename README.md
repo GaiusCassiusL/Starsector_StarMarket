@@ -1,4 +1,4 @@
-# Sector Exchange 1.2.0
+# Sector Exchange 1.3.0
 
 A Starsector **0.98.5a-RC10** campaign mod. Buy shares in 32 fictional businesses, earn dividends, subscribe to capital projects, and start a freight company at a colony you own. No additional mods are required.
 
@@ -14,7 +14,7 @@ To keep using Intel with AshLib enabled, set `useCommandTab` to `false` in `data
 
 Keep the mod installed on saves that use it. The campaign stores the financial state and, when using Intel, the exchange entry. Selling your positions does not remove those references. Return to a pre-installation save to play without the mod.
 
-Back up older campaigns before loading them with 1.2.0. The game may show a version warning. Existing positions, subscriptions and price history carry over. The new index, watchlist, portfolio and company news histories start with the upgrade. Annual totals start with the recorded months in the open quarter. Upgrading from 1.0.0 also adds 24 companies at their reference prices. Keep your earlier save if you might return to an older mod version.
+Back up older campaigns before loading them with 1.3.0. The game may show a version warning. Existing positions, subscriptions and price history carry over. Saves from the final 1.2.0 test build already use the same save format. When upgrading from 1.1.x or earlier, the index, watchlist, portfolio and company news histories start with the upgrade. Annual totals start with the recorded months in the open quarter. Upgrading from 1.0.0 also adds 24 companies at their reference prices. Keep your earlier save if you might return to an older mod version.
 
 If an older campaign missed a quarter close, the upgrade retains the latest verifiable monthly statement from the current quarter. A repaired quarterly report can cover fewer than three months.
 
@@ -163,4 +163,4 @@ From a source checkout on Windows, use PowerShell 7 and a JDK supporting `--rele
 .\build.ps1 -Package
 ```
 
-Building the Command adapter requires AshLib at compile time. The script looks for `mods/Ashlib*/jars/ashlib.jar` under the game directory. Set `STARMARKET_ASHLIB` to the full path of the JAR to choose a specific installation. The ZIP excludes AshLib, game libraries and all tests. It is written to `dist/StarMarket-1.2.0.zip`.
+Building the Command adapter requires AshLib at compile time. The script looks for `mods/Ashlib*/jars/ashlib.jar` under the game directory. Set `STARMARKET_ASHLIB` to the full path of the JAR to choose a specific installation. The ZIP excludes AshLib, game libraries and all tests. It is written to `dist/StarMarket-1.3.0.zip`.

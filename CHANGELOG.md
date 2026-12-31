@@ -1,6 +1,8 @@
 # Sector Exchange release notes
 
-## 1.2.0
+## 1.3.0
+
+This release includes the features and fixes from the 1.2.0 test builds for Starsector 0.98.5a-RC10. It keeps the final test build's save format.
 
 - Open the exchange from Command with AshLib enabled. Without AshLib, or with `useCommandTab` disabled, open it from Intel. Both views share the same portfolio and order checks.
 - Preserve the current day's market readings and the priority of unread companies across reloads. A change in live availability can affect new orders without changing an earlier subscription outcome or dividend.
