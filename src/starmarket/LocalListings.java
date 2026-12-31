@@ -136,7 +136,18 @@ final class LocalListings {
     static int discover(Book b, int limit, Campaign.Host host) {
         int room=Math.min(BATCH,limit-count(b));
         if (room<=0 || (b.nextListingDay!=0 && b.day<b.nextListingDay)) return 0;
-        List<MarketAPI> markets=host.markets();
+        // The economy's iteration order can change on load. Read each ID once,
+        // and only inspect industries for the bounded window below.
+        TreeMap<String,MarketAPI> byId=new TreeMap<>();
+        for (MarketAPI market : host.markets()) {
+            try {
+                String id=market==null ? null : market.getId();
+                if (id!=null && !id.isBlank()) byId.putIfAbsent(id,market);
+            } catch (RuntimeException error) {
+                host.warnDiscovery(error);
+            }
+        }
+        List<MarketAPI> markets=new ArrayList<>(byId.values());
         int n=markets.size(), added=0;
         int start=b.nextListingDay==0 && n>0 ? Math.floorMod(b.seed,n) : b.marketCursor;
         b.nextListingDay=b.day+INTERVAL;

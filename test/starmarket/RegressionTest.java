@@ -4,20 +4,21 @@ import com.fs.starfarer.api.campaign.econ.*;
 import com.fs.starfarer.api.util.MutableValue;
 import java.util.*;
 import starmarket.model.Book;
+import starmarket.model.Exchange;
 import starmarket.model.Simulation;
 import static starmarket.model.Book.*;
 import static starmarket.Tests.*;
 
-/** Boundary cases from the 1.1.0 review, using the production scheduler and serializer. */
+/** Boundary cases using the production scheduler and serializer. */
 final class RegressionTest extends Campaign.Host {
     private long today;
     private int reads;
-    private boolean outage;
+    private boolean outage, paused, missing;
     private final MutableValue credits=new MutableValue(450000);
     long day() { return today; }
     long dayKey() { return today; }
     boolean inCampaign() { return true; }
-    boolean paused() { return false; }
+    boolean paused() { return paused; }
     MutableValue balance() { return credits; }
     void save(Book b) {}
     void notifyPayment(long amount) {}
@@ -27,6 +28,7 @@ final class RegressionTest extends Campaign.Host {
         signal.size=signal.supply=d.size;
         signal.location=d.market;
         signal.disrupted=outage;
+        signal.missing=missing && d.id.equals("apc");
         return signal;
     }
 
@@ -121,6 +123,98 @@ final class RegressionTest extends Campaign.Host {
         } finally { run.dispose(); }
     }
 
+    private void overlap(boolean worker,boolean save,boolean partial) throws Exception {
+        Config cfg=load();
+        cfg.rules.background=worker;
+        today=start().day+30; // Operations start on 31 January.
+        Book b=new Book(4951,today);
+        StarMarketPlugin.registerListings(cfg,b);
+        for (Company c:b.stocks.values()) c.held=100;
+        Campaign run=new Campaign(cfg,b,this);
+        try {
+            int before=reads;
+            outage=true;
+            run.reportEconomyTick(0);
+            if (partial) frame(run);
+            int captured=reads-before;
+            check(captured<=8 && (captured>0)==partial,"bounded January pass");
+            today++;
+            outage=false;
+            run.reportEconomyMonthEnd();
+            check(reads-before==captured,"new tick cannot drain stale work from live markets");
+            if (save) run=reload(run,cfg);
+            settle(run);
+            check(run.fleet()+run.book().wallet==45000000 && run.book().ledger.stream().noneMatch(x->x.contains("+")),
+                    "February recovery paid no January dividends");
+            int active=0;
+            for (Company c:run.book().stocks.values()) {
+                if (c.statementDays>0) {
+                    active++;
+                    check(c.reason.contains("Disrupted") && c.profit()<0,"known January outage");
+                } else check(c.count==1 && c.cash==c.initialCash(),"unseen days keep prior mark and cash");
+                check(!c.suspended() && c.dividends==0,"resumed and no phantom payout");
+            }
+            check(active==captured,"settle only the January observations actually captured");
+            today++;
+            settle(run);
+            check(run.book().stocks.values().stream().allMatch(c->c.days==1 && c.reason.contains("Routine")),
+                    "all companies reflect recovery on 1 February");
+        } finally { run.dispose(); }
+    }
+    private void repeatedOverlap(boolean worker) throws Exception {
+        Config cfg=load();
+        cfg.rules.background=worker;
+        Book b=start();
+        today=b.day;
+        Campaign run=new Campaign(cfg,b,this);
+        try {
+            // Repeatedly interrupt each pass after one frame. At least one
+            // issuer must be served per pass even on a slow machine.
+            for (int i=0;i<b.stocks.size();i++) {
+                run.reportEconomyTick(i);
+                frame(run);
+                today++;
+            }
+            run.reportEconomyTick(0);
+            settle(run);
+            check(run.book().stocks.values().stream().allMatch(c->c.count>=2 && !c.suspended()),
+                    "overlapping passes cannot starve the end of the roster");
+        } finally { run.dispose(); }
+    }
+    private void pausedOrder(boolean worker) throws Exception {
+        Config cfg=load();
+        cfg.rules.background=worker;
+        Book b=start();
+        today=b.day;
+        Campaign run=new Campaign(cfg,b,this);
+        try {
+            var order=Exchange.quote(b.stocks.get("apc"),cfg.rules,true,100);
+            Runnable buy=()->run.command(b.revision,draft->
+                    Exchange.trade(draft,draft.stocks.get("apc"),order,cfg.rules,run.fleet()));
+            missing=true;
+            run.reportEconomyTick(0);
+            frame(run);
+            paused=true;
+            check(!run.ready(),"partial refresh holds orders");
+            rejects(buy);
+            settle(run);
+            check(run.book().stocks.get("apc").suspended(),"refresh finishes in Intel while paused");
+            rejects(buy);
+            missing=false;
+            run.reportEconomyTick(1);
+            settle(run);
+            missing=true; // Removal after preview without a notification.
+            rejects(buy);
+            check(run.fleet()==45000000 && run.book().wallet==0 && run.book().stocks.get("apc").held==0
+                    && run.book().ledger.isEmpty(),"rejected orders do not move credits or positions");
+            missing=false;
+            settle(run);
+            buy.run();
+            check(run.book().stocks.get("apc").held==100 && run.fleet()+run.book().wallet==45000000+order.transfer(),
+                    "recovered market permits one purchase");
+        } finally { run.dispose(); }
+    }
+
     private static void quarters() {
         Book b=start();
         Company c=b.stocks.get("apc");
@@ -189,6 +283,39 @@ final class RegressionTest extends Campaign.Host {
               "nonproducing service issuer");
     }
 
+    private static void mixedQuarter(int schema) {
+        Book b=start();
+        b.schema=schema;
+        long start=b.day;
+        b.day=start+151; // 1 June
+        Company c=b.stocks.get("apc");
+        c.nextOffer=Long.MAX_VALUE;
+        c.months=2; // January and May, no March quarter close.
+        c.lastClose=b.day;
+        c.quarterSales=2*(c.revenue=c.spec.revenue);
+        c.quarterCost=2*(c.expenses=c.spec.expenses);
+        c.quarterPool=2*(c.distributed=6000000);
+        c.dividends=12000;
+        Company valid=b.stocks.get("ccs");
+        valid.lastClose=b.day;
+        valid.months=2;
+        valid.quarterSales=12345678;
+        valid.reportDay=start+90;
+        Company recent=b.stocks.get("ipg");
+        recent.opened=start+93;
+        recent.lastClose=b.day;
+        recent.months=2;
+        recent.quarterSales=87654321;
+        b.migrate();
+        b.migrate();
+        check(c.months==1 && c.quarterSales==c.revenue && c.quarterCost==c.expenses &&
+                c.quarterPool==c.distributed && c.dividends==12000 && b.wallet==0,"retain May only and preserve cash");
+        check(valid.months==2 && valid.quarterSales==12345678 && recent.months==2 &&
+                recent.quarterSales==87654321,"intact quarter and new listings unchanged");
+        Simulation.advance(b,config.rules,signals(b),b.day+30);
+        check(c.reportMonths==2 && c.reportSales==160000000 && c.reportPool==12000000,"June report excludes January");
+    }
+
     private static void tickers() throws Exception {
         Book b=start();
         LocalListingsTest host=new LocalListingsTest();
@@ -219,9 +346,15 @@ final class RegressionTest extends Campaign.Host {
     static void verify() throws Exception {
         quarters();
         upgrade();
+        mixedQuarter(4);
+        mixedQuarter(5);
         tickers();
         for (boolean worker : new boolean[]{false,true}) {
+            new RegressionTest().repeatedOverlap(worker);
+            new RegressionTest().pausedOrder(worker);
             for (boolean partial : new boolean[]{false,true}) {
+                new RegressionTest().overlap(worker,false,partial);
+                new RegressionTest().overlap(worker,true,partial);
                 String control=new RegressionTest().saveAtTick(worker,partial,false);
                 String restored=new RegressionTest().saveAtTick(worker,partial,true);
                 check(control.equals(restored),"save after notification matches uninterrupted run");

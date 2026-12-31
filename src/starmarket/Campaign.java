@@ -20,15 +20,25 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
     private Book book;
     private LinkedHashMap<String,Signal> observations;
     private final Worker worker = new Worker();
-    private boolean dirty, disposed, sync, failed;
-    private long dirtySince;
-    private boolean checkListings = true;
+    private boolean disposed, sync, failed;
+    private int locals;
     private Sample refresh;
     static final int READS_PER_FRAME = 8;
     private static final class Sample {
+        final long since;
         final ArrayDeque<Spec> remaining = new ArrayDeque<>();
         final Map<String,MarketAPI> markets = new HashMap<>();
         final LinkedHashMap<String,Signal> next = new LinkedHashMap<>();
+        Sample(Book book, long since) {
+            this.since=since;
+            for (Company c : book.stocks.values()) remaining.add(c.spec);
+        }
+        Sample(Book book, long since, Sample interrupted) {
+            this.since=since;
+            // Give unread issuers first turn during sustained fast-forward.
+            remaining.addAll(interrupted.remaining);
+            for (String id : interrupted.next.keySet()) remaining.add(book.stocks.get(id).spec);
+        }
     }
     boolean saving;
     private long observed, lastKey, maxSample, maxApply, maxCompute;
@@ -43,10 +53,12 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         this.config = config;
         this.rules = config.rules;
         this.book = book;
+        locals=LocalListings.count(book);
         sync = !rules.background;
         observed = book.pending.isEmpty() ? book.day : book.pending.get(book.pending.size()-1).through;
         LinkedHashMap<String,Signal> saved = book.observations;
-        sample(true);
+        refresh=new Sample(book,observed);
+        sample(Integer.MAX_VALUE);
         if (rules.diagnostics) Global.getLogger(getClass()).info("[StarMarket] Initial sample microseconds: " + maxSample/1000);
         maxSample = 0;
         if (saved != null) {
@@ -68,7 +80,7 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
     }
     public Book book() { return book; }
     public int listingLimit() { return config.maxDynamicCompanies; }
-    public int localCount() { return LocalListings.count(book); }
+    public int localCount() { return locals; }
     public boolean autoListings() {
         return book.autoListings==null ? config.dynamicCompanies : book.autoListings;
     }
@@ -77,29 +89,35 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
     }
     public void setAutoListings(long revision, boolean enable) {
         require(!enable || listingLimit()>0,"Local listings are disabled in settings.");
-        command(revision,draft -> {
-            draft.autoListings=enable;
-            if (enable) LocalListings.discover(draft,listingLimit(),host);
-            draft.revision++;
-        });
-        checkListings=false;
+        require(caughtUp() && revision==book.revision,"Exchange changed. Refresh and review.");
+        Book draft=book.snapshot();
+        draft.autoListings=enable;
+        if (enable) LocalListings.discover(draft,listingLimit(),host);
+        draft.revision++;
+        publish(draft);
+    }
+    private boolean canDiscover() {
+        return autoListings() && locals<listingLimit();
     }
     private void discoverIfDue() {
-        checkListings=false;
-        if (!autoListings() || !listingsDue() || localCount()>=listingLimit()) return;
+        if (!canDiscover() || !listingsDue()) return;
+        Book draft=book.snapshot();
+        draft.pending.addAll(book.pending);
         try {
-            command(book.revision,draft -> {
-                LocalListings.discover(draft,listingLimit(),host);
-                draft.revision++;
-            });
+            LocalListings.discover(draft,listingLimit(),host);
         } catch (RuntimeException ex) {
-            // Discovery is optional. A broken third-party economy must not halt settlement.
+            // A broken economy must neither block settlement nor retry every frame.
             host.warnDiscovery(ex);
+            draft.nextListingDay=book.day+LocalListings.INTERVAL;
         }
+        draft.revision++;
+        publish(draft);
     }
-    public boolean ready() { return !failed && !saving && !disposed && book.pending.isEmpty() && book.day == host.day(); }
+    private boolean caughtUp() { return !failed && !saving && !disposed && book.pending.isEmpty() && book.day == host.day(); }
+    public boolean ready() { return refresh==null && caughtUp(); }
     public String status() {
         if (failed) return "Exchange halted. See starsector.log.";
+        if (refresh!=null) return "Updating listings. Refresh shortly.";
         return ready() ? "Open" : "Settling. Refresh after advancing time.";
     }
     private MutableValue balance() { return host.balance(); }
@@ -110,14 +128,22 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
     public void reportEconomyTick(int iterIndex) { requestSample(); }
     public void reportEconomyMonthEnd() { requestSample(); }
     private void requestSample() {
-        if (!dirty) dirtySince=host.day();
-        dirty=true;
+        long now=host.day();
+        // Live MarketAPI objects already describe the new tick. Seal the old
+        // interval before touching them again. Absent entries are unobserved,
+        // never assumed to have operated at a later tick's production level.
+        if (refresh!=null && now>refresh.since) {
+            queueThrough(now,refresh.next);
+            refresh=new Sample(book,now,refresh);
+        } else {
+            if (refresh==null) queueThrough(now,observations);
+            refresh=new Sample(book,now);
+        }
     }
     void beforeSave() {
         saving = true;
-        // Drain both an in-progress pass and any newer, unsampled notification.
-        // The save contains only complete observations and immutable dated intervals.
-        if (refresh!=null || dirty) collect(host.day(),true);
+        if (refresh!=null) sample(Integer.MAX_VALUE);
+        queueThrough(host.day(),observations);
     }
 
     public void dispose() { disposed = true; worker.close(); }
@@ -207,19 +233,14 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         return s;
     }
 
-    // Publish only complete maps. Pending closes continue to own the previous immutable observations.
-    private void sample(boolean finish) {
+    // Only a completed pass can replace the live map. Intervals retain their own immutable inputs.
+    private void sample(int limit) {
         long start = System.nanoTime();
-        if (refresh==null) {
-            refresh=new Sample();
-            for (Company c : book.stocks.values()) refresh.remaining.add(c.spec);
-            dirty=false;
-        }
         int reads=0;
         while (!refresh.remaining.isEmpty()) {
             Spec spec=refresh.remaining.removeFirst();
             refresh.next.put(spec.id,read(spec,refresh.markets));
-            if (!finish && (++reads>=READS_PER_FRAME || System.nanoTime()-start>=250_000)) break;
+            if (limit!=Integer.MAX_VALUE && (++reads>=limit || System.nanoTime()-start>=250_000)) break;
         }
         if (refresh.remaining.isEmpty()) {
             observations=refresh.next;
@@ -235,42 +256,35 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
             if (live!=null) c.suspension=live.missing ? "Missing market, commodity or definition" : "";
         }
     }
-    private void queueThrough(long through) {
+    private void queueThrough(long through, LinkedHashMap<String,Signal> inputs) {
         if (through<=observed) return;
-        checkListings=true;
         // Never extend the interval currently being processed by the worker.
         int n = book.pending.size();
-        if (n>1 && book.pending.get(n-1).inputs==observations)
-            book.pending.set(n-1,new Interval(through,observations));
-        else book.pending.add(new Interval(through,observations));
+        if (n>1 && book.pending.get(n-1).inputs==inputs)
+            book.pending.set(n-1,new Interval(through,inputs));
+        else book.pending.add(new Interval(through,inputs));
         observed=through;
         maxQueue=Math.max(maxQueue,book.pending.size());
     }
-    private void collect(long now, boolean finish) {
-        // Days before a notification use the old map. Defer later closes until
-        // every company has been sampled, even when the date changes mid-pass.
-        if (refresh==null && dirty) queueThrough(Math.min(now,dirtySince));
-        do {
-            if (refresh!=null || dirty) sample(finish);
-            if (refresh!=null) return;
-            queueThrough(dirty ? Math.min(now,dirtySince) : now);
-        } while (finish && dirty);
-    }
     private void observe() {
         long key = host.dayKey();
-        if (key==lastKey && !dirty && refresh==null) return;
+        if (key==lastKey && refresh==null) return;
         lastKey=key;
-        collect(host.day(),false);
+        if (refresh!=null) {
+            // Reserve room for initial observations if this frame can admit new listings.
+            boolean review=canDiscover() && (book.nextListingDay==0 || host.day()>=book.nextListingDay);
+            sample(READS_PER_FRAME-(review ? LocalListings.BATCH : 0));
+            if (refresh!=null) return;
+        }
+        queueThrough(host.day(),observations);
     }
     public void advance(float amount) {
         if (disposed || failed || saving || !host.inCampaign()) return;
         try {
-            if (!host.paused()) {
-                boolean sampling=dirty || refresh!=null;
-                observe();
-                if (!sampling && checkListings && book.pending.isEmpty()) discoverIfDue();
-            }
-            if (book.pending.isEmpty()) return;
+            boolean paused=host.paused();
+            // Intel pauses the campaign. Finish outstanding reads there so that
+            // trading can reopen without advancing the simulation.
+            if (!paused || refresh!=null) observe();
             if (worker.busy()) {
                 try {
                     Worker.Output output = worker.poll();
@@ -278,9 +292,18 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
                     accept(output);
                 } catch (Exception error) { fallback(error); }
             }
-            if (book.pending.isEmpty() || host.paused()) return;
+            if (paused) return;
+            // Check immediately at settlement, even with more closes queued.
+            // Never run discovery while a worker owns a pre-admission draft.
+            discoverIfDue();
+            if (book.pending.isEmpty()) return;
             Interval input = book.pending.get(0);
-            if (sync) accept(Worker.calculate(book.snapshot(),rules,input));
+            if (canDiscover() && input.through>book.nextListingDay)
+                input=new Interval(book.nextListingDay,input.inputs);
+            if (sync) {
+                accept(Worker.calculate(book.snapshot(),rules,input));
+                discoverIfDue();
+            }
             else {
                 try { worker.submit(book.snapshot(),rules,input); }
                 catch (RuntimeException | LinkageError error) { fallback(error); }
@@ -321,6 +344,17 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         Book draft = book.snapshot();
         action.accept(draft);
         if (draft.revision <= revision) throw new IllegalStateException("Action made no change");
+        // A market can disappear after the preview, even before its next tick.
+        // Recheck only the issuers touched by a player command on the game thread.
+        for (Company before : book.stocks.values()) {
+            Company after=draft.stocks.get(before.spec.id);
+            boolean changed=before.held!=after.held || before.motion!=after.motion ||
+                    before.escrow()!=after.escrow() || (before.offer==null && after.offer!=null);
+            if (changed && read(before.spec,new HashMap<>()).missing) {
+                requestSample();
+                throw new IllegalArgumentException("Listing unavailable. Refresh and review.");
+            }
+        }
         publish(draft);
     }
     private void publish(Book draft) {
@@ -346,6 +380,7 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
                 if (refresh!=null) for (Company c : draft.stocks.values())
                     if (!observations.containsKey(c.spec.id)) refresh.remaining.add(c.spec);
                 observations=draft.observations;
+                locals=LocalListings.count(draft);
             }
             book = draft;
         } catch (RuntimeException ex) {

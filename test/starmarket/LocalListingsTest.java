@@ -96,7 +96,11 @@ final class LocalListingsTest extends Campaign.Host {
         sector.add(market("Aa",mine));
         sector.add(market("BB",industry("new_industry",false,output("volatiles",7))));
         sector.add(market("none"));
-        sector.add(market("beyond_budget",mine));
+        // The rotating window uses sorted, distinct IDs. Broken IDs and repeated
+        // market references are filtered before the twelve inspections.
+        sector.add(market("unused1"));
+        sector.add(market("unused2"));
+        sector.add(market("zz_beyond_budget",mine));
         check(LocalListings.discover(b,16,this)==2 && failures==1,"filters, broken mod, scan budget");
         check(b.marketCursor==12 && b.nextListingDay==b.day+30,"rotating discovery cursor");
         var locals=b.stocks.values().stream().filter(c->c.spec.generated).toList();
@@ -109,7 +113,7 @@ final class LocalListingsTest extends Campaign.Host {
         check(LocalListings.discover(b,3,this)==1 && LocalListings.count(b)==3,"fill last slot");
         b.day+=30;
         check(LocalListings.discover(b,3,this)==0 && lookups==2,"no market enumeration at cap");
-        check(b.stocks.values().stream().anyMatch(c->"beyond_budget".equals(c.spec.market)),"next page reached");
+        check(b.stocks.values().stream().anyMatch(c->"zz_beyond_budget".equals(c.spec.market)),"next page reached");
     }
 
     private void settle(Campaign c) throws Exception {
@@ -192,6 +196,59 @@ final class LocalListingsTest extends Campaign.Host {
         return xml.toXML(c.book());
     }
 
+    private void advanceUntilReady(Campaign c) throws Exception {
+        long end=System.nanoTime()+3_000_000_000L;
+        do {
+            int initial=reads;
+            c.advance(.01f);
+            if (reads-initial>Campaign.READS_PER_FRAME) throw new AssertionError("review exceeded read limit");
+            if (c.ready()) return; // Intentionally no idle frame after settlement.
+            Thread.sleep(1);
+        } while(System.nanoTime()<end);
+        throw new AssertionError("Admission deadline stalled");
+    }
+    private String admissions(boolean background,boolean reverse,boolean jump) throws Exception {
+        Config cfg=load();
+        cfg.rules.background=background;
+        populate(24);
+        if (reverse) Collections.reverse(sector);
+        Book b=start();
+        b.autoListings=true;
+        long first=now=b.day;
+        Campaign c=new Campaign(cfg,b,this);
+        try {
+            advanceUntilReady(c);
+            check(c.localCount()==4 && lookups==1,"initial discovery");
+            if (jump) {
+                now+=60;
+                c.advance(.01f);
+                c.beforeSave();
+                var xml=serializer();
+                Book restored=(Book)xml.fromXML(xml.toXML(c.book()));
+                c.dispose();
+                c=new Campaign(cfg,restored,this);
+                advanceUntilReady(c);
+            } else {
+                for (int i=1;i<=60;i++) {
+                    now++;
+                    if (i==30) c.reportEconomyTick(1);
+                    advanceUntilReady(c);
+                    check(c.localCount()==4*(1+i/30),"review executed on time without idle frames");
+                    if (i==45) Collections.reverse(sector);
+                }
+            }
+            check(lookups==3 && c.localCount()==12 && c.book().nextListingDay==first+90,
+                    "both dated reviews survive catch-up");
+            List<Company> generated=c.book().stocks.values().stream().filter(x->x.spec.generated).toList();
+            for (int i=0;i<generated.size();i++) {
+                Company stock=generated.get(i);
+                check(stock.opened==first+30*(i/4) && !stock.suspended(),"local opening date and availability");
+                if (!jump) check(stock.count==1+now-stock.opened,"one close per observed day after admission");
+            }
+            return serializer().toXML(c.book());
+        } finally { c.dispose(); }
+    }
+
     static void upgrade() throws Exception {
         Book old=start();
         old.schema=3;
@@ -250,6 +307,11 @@ final class LocalListingsTest extends Campaign.Host {
         settings();
         upgrade();
         new LocalListingsTest().filters();
+        for (boolean jump:new boolean[]{false,true}) {
+            String reference=new LocalListingsTest().admissions(false,false,jump);
+            check(reference.equals(new LocalListingsTest().admissions(false,true,jump)),"market order independent");
+            check(reference.equals(new LocalListingsTest().admissions(true,true,jump)),"worker independent admission schedule");
+        }
         String serial=new LocalListingsTest().lifecycle(false);
         String worker=new LocalListingsTest().lifecycle(true);
         check(serial.equals(worker),"local listing replay parity");

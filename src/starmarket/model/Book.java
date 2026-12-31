@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 
 /** The only durable financial state. Money is in hundredths of a credit. */
 public final class Book {
-    public static final int SCHEMA = 5;
+    public static final int SCHEMA = 6;
     public int schema = SCHEMA;
     public long seed, day, revision, wallet;
     // Until the player makes an explicit choice the configuration supplies the default.
@@ -191,12 +191,18 @@ public final class Book {
                     observations.remove("ipg");
                 }
             }
+            schema=5;
+        }
+        if (schema == 5) {
             // A missed quarter boundary in older versions could mix quarters.
+            // Check the boundary itself: missed months can hide an extra month's
+            // revenue even when both the count and latest statement look valid.
             LocalDate today=LocalDate.ofEpochDay(day);
             int elapsed=(today.getMonthValue()-1)%3;
             long quarterStart=today.withDayOfMonth(1).minusMonths(elapsed).toEpochDay();
             for (Company c : stocks.values()) {
-                if (c.months>elapsed || (c.months>0 && c.lastClose<=quarterStart)) {
+                boolean missedBoundary=c.opened<quarterStart && c.reportDay!=quarterStart;
+                if (c.months>elapsed || (c.months>0 && (c.lastClose<=quarterStart || missedBoundary))) {
                     // Only the latest monthly statement is independently recoverable.
                     boolean current=c.lastClose>quarterStart;
                     c.months=current ? 1 : 0;
@@ -209,7 +215,7 @@ public final class Book {
                     c.reportSales=c.reportCost=c.reportPool=0;
                 }
             }
-            schema=5;
+            schema=6;
         }
     }
     public static String date(long day) {

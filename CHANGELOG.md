@@ -1,5 +1,13 @@
 # Sector Exchange release notes
 
+## 1.1.2
+
+- Separate economy updates by date. A later recovery can no longer generate sales or dividends for an earlier outage. Unread companies go first if the next update interrupts a refresh.
+- Hold orders while refreshing listings, finish reads while paused, and recheck availability on confirmation.
+- Run automatic listing reviews at each scheduled settlement date, including during fast-forward and backlog replay.
+- Sort markets by ID before applying the discovery cursor so a different enumeration order produces the same listings.
+- Check for missed quarter boundaries when upgrading older saves, including 1.1.1. Preserve the latest identifiable statement in a mixed quarter without changing past payouts.
+
 ## 1.1.1
 
 - Preserve outstanding economy notifications and partially sampled updates through save and reload.

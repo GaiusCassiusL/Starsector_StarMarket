@@ -53,9 +53,10 @@ final class CampaignBench extends Campaign.Host {
             for (int trial=-1;trial<3;trial++) {
                 for (int i=0;i<n;i++) {
                     today++;
-                    if (i%10==0) campaign.reportEconomyTick(i/10);
                     long start=System.nanoTime();
-                    long worst=frame();
+                    if (i%10==0) campaign.reportEconomyTick(i/10);
+                    campaign.advance(.016f);
+                    long worst=System.nanoTime()-start;
                     while (!campaign.ready()) {
                         if (System.nanoTime()-start>2_000_000_000L) throw new AssertionError("Timeout");
                         // Let the executor run between frames. The wait is outside the timer.

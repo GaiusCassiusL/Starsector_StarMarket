@@ -1,4 +1,4 @@
-# Sector Exchange 1.1.1
+# Sector Exchange 1.1.2
 
 A Starsector **0.98.5a-RC10** campaign mod. Buy shares in 32 fictional businesses, earn dividends, subscribe to capital projects, and start a freight company at a colony you own. No additional mods are required.
 
@@ -10,7 +10,9 @@ A Starsector **0.98.5a-RC10** campaign mod. Buy shares in 32 fictional businesse
 
 Keep the mod installed on saves that use it. The Intel entry and financial state are serialized into the campaign. Selling your positions does not remove those references. Return to a pre-installation save to play without the mod.
 
-Back up a 1.0.0 or 1.1.0 campaign before loading it with 1.1.1. The game may show a version warning. Existing positions, subscriptions and history carry over. Upgrading from 1.0.0 also adds 24 companies at their reference prices. Keep your earlier save if you might return to an older mod version.
+Back up older campaigns before loading them with 1.1.2. The game may show a version warning. Existing positions, subscriptions and history carry over. Upgrading from 1.0.0 also adds 24 companies at their reference prices. Keep your earlier save if you might return to an older mod version.
+
+If an older campaign missed a quarter close, the upgrade retains the latest verifiable monthly statement from the current quarter. It leaves the wallet and past dividend payments unchanged. A repaired quarterly report can cover fewer than three months.
 
 IPG now tracks organics at Cethlenn, including in upgraded saves. If a new fixed listing needs a symbol used by a generated company, the generated company receives a numbered suffix. The Sector wire announces the change. The investment stays with the same company. Historical ledger entries retain the symbol in use at the time.
 
@@ -18,7 +20,7 @@ IPG now tracks organics at Cethlenn, including in upgraded saves. If a new fixed
 
 Use **Intel → Trade → Sector Exchange → Local listings → Enable automatic listings**. This is optional and off by default. It runs a review immediately if one is due. **Stop new listings** pauses future reviews while existing shares, dividends and projects remain active. The choice stays with the save. Toggling it does not reset the review date.
 
-- The exchange can list up to four new companies per review, 30 campaign days apart, up to 16 in total by default. A review checks at most 12 markets, continuing from its previous position. Some reviews may find fewer eligible producers.
+- The exchange can list up to four new companies per review, 30 campaign days apart, up to 16 in total by default. Settlement stops at each review date during fast-forward. Each review sorts market IDs and inspects industries at up to 12 markets, continuing from its previous position. Some reviews may find fewer eligible producers.
 - Eligible markets are visible non-player settlements of size 3–12 in the active economy. A working industry must supply a supported commodity. A market can host one generated company alongside fixed companies in different industries. Hidden settlements, damaged industries and duplicate operations are skipped.
 - The largest eligible output determines the business. A mining industry can supply ore, organics or volatiles. Modded industries can qualify through supported commodity IDs too. The campaign seed, market size, industry and production determine the initial terms. These companies are fictional and trade under the same rules as the fixed roster.
 - Use **Previous** and **Next** for groups of eight on the market overview and capital projects pages. The local listings page links directly to generated companies. Select any company for trading and its chart, which appears below the order ticket after the first daily close.
@@ -113,7 +115,9 @@ Edit `data/config/starmarket/settings.json` with the game closed. Restart to app
 
 Live market observations, money transfers, saves and UI stay on the campaign thread. The worker uses copied state and plain values. The operating system chooses its CPU core. Regular economy refreshes read up to eight stocks per frame with a soft 0.25 ms budget, even across date changes. A close waits for any market observations it needs. Loading takes an initial sample and saving finishes outstanding updates before serialization. Discovery stops requesting market lists when disabled or at capacity. Handing off a small calculation can take longer than running it directly. Set `background` to `false` to compare performance on your system.
 
-Orders are held while a close is pending. Advance time briefly and refresh if the exchange shows HOLD. A worker failure triggers a synchronous retry. If repeated calculation fails, trading stops to protect the ledger. Check the game log for StarMarket messages.
+If a newer economy update arrives before the last refresh finishes, the exchange uses only readings captured for the earlier dates. Unread companies get priority on the next pass. They keep their previous price and accrue no sales or expenses for the unobserved days. Month-end still settles earlier earnings and adjusts prices for dividends. Offers that expire without a confirmed operating result refund subscriptions.
+
+Orders are held during a refresh or pending close. Market reads can finish while Intel is paused. Use Refresh to see the result. If a close still needs to settle, advance time briefly. Confirmation rechecks that the company is available before moving credits. A worker failure triggers a synchronous retry. If repeated calculation fails, trading stops to protect the ledger. Check the game log for StarMarket messages.
 
 The definitions in `data/config/starmarket/securities.json` initialize new listings. Optional fields `briefingStake`, `boardStake` and `controlStake` set the percentage thresholds for each company. They default to 1, 25 and 51. Existing companies retain the original charter in their save. Keep stable IDs when adding definitions. Use a new campaign when testing changes to existing businesses.
 
@@ -128,4 +132,4 @@ From a source checkout on Windows, use PowerShell 7 and a JDK supporting `--rele
 .\build.ps1 -Package
 ```
 
-The build compiles against the local game API. Tests and game libraries are excluded from the mod JAR. The package is written to `dist/StarMarket-1.0.0.zip`.
+The build compiles against the local game API. Tests and game libraries are excluded from the mod JAR. The package is written to `dist/StarMarket-1.1.2.zip`.

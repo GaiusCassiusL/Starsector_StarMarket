@@ -21,6 +21,8 @@ public final class Simulation {
                 Signal s = inputs.get(c.spec.id);
                 c.traded = 0;
                 if (s == null || s.missing) {
+                    // Null is a gap in a superseded observation pass. Never backfill
+                    // it from a future signal or invent revenue for the missing days.
                     c.suspension = "Market or listing unavailable";
                     if (c.offer != null && b.day >= c.offer.deadline) refund(b,c);
                     // A halt blocks trades and new business, not an already earned dividend.
