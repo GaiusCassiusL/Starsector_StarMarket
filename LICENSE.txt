@@ -1,0 +1,5 @@
+Sector Exchange / StarMarket
+
+No public redistribution license has been selected for this project.
+Starsector and its game content belong to their respective owners.
+This package includes no game JARs, game textures or third-party dependencies.

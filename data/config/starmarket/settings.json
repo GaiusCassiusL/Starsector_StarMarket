@@ -1,0 +1,11 @@
+{
+    "background": true,
+    "diagnostics": false,
+    "notifyPayments": true,
+    "dynamicCompanies": false,
+    "maxDynamicCompanies": 16,
+    "halfSpreadBps": 50,
+    "commissionBps": 25,
+    "dailyNoiseBps": 35,
+    "priceResponseBps": 1100
+}
