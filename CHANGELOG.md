@@ -1,8 +1,10 @@
 # Sector Exchange release notes
 
-## Unreleased
+## 1.3.1
 
-- Added TriOS update checks, a direct link to the compiled GitHub release and a changelog link. The original 1.3.0 ZIP needs a one-time installation of the update files.
+- TriOS can now check for updates, download the compiled release ZIP and display the changelog.
+- If you installed the original 1.3.0 ZIP, install 1.3.1 manually once to enable future checks. If you already added the TriOS files to 1.3.0, you can update through TriOS.
+- Gameplay and the save format are unchanged from 1.3.0.
 
 ## 1.3.0
 
