@@ -4,7 +4,7 @@ Version 1.3.0 packages the gameplay and UI code from the final 1.2.0 test build 
 
 ## Reproducible checks
 
-Run `./build.ps1 -Package -Bench` with Starsector 0.98.5a-RC10 and AshLib 2.3.1 available for compilation. The suite passed 5,578 checks per configuration on bundled Java 17.0.10, Java 28-beta with the game serializer and Java 28-beta with Mikohime XStream 1.4.21. The archive check verified all seven files. The game profiles, frame sampler and temporary test driver used below are excluded.
+Run `./build.ps1 -Package -Bench` with Starsector 0.98.5a-RC10 and AshLib 2.3.1 available for compilation. The suite passed 5,578 checks per configuration on bundled Java 17.0.10, Java 28-beta with the game serializer and Java 28-beta with Mikohime XStream 1.4.21. The original 1.3.0 ZIP contained seven files. Packages with TriOS support add `starmarket.version` and `data/config/version/version_files.csv`. The build checks the registered filename, mod name, version and URLs, then compares every packaged file with the staging folder. The game profiles, frame sampler and temporary test driver used below are excluded.
 
 - The benchmark replays 1,095 days with 48 companies, outages, shortages, rights subscriptions and ten serialization round trips. Synchronous and background results matched down to the serialized financial state. The run recorded 96 completed projects, 62,959.67 cr in dividends and 60,891.50 cr after subscriptions.
 - Tests cover equal-weight indices during suspensions, realized returns after selling, chart selection and negative values, filters and ordering, risk calculations, annual rollover, single-use alerts, migration and bounded histories.
