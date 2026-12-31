@@ -6,9 +6,13 @@ A Starsector **0.98.5a-RC10** campaign mod. Buy shares in 32 fictional businesse
 
 1. Close Starsector. Extract the archive into the game's `mods` directory. Verify that `mods/StarMarket/mod_info.json` and `mods/StarMarket/jars/StarMarket.jar` exist.
 2. Enable **Sector Exchange** in the launcher. Start a new game or load a backup copy of a campaign with its usual mods enabled.
-3. Open **Intel → Trade → Sector Exchange**. The entry is also listed under New on first load. Select a listing button, set a quantity, and click Buy or Sell. Review the share price, fee, and new ownership before confirming.
+3. Open **Command → Exchange** with AshLib enabled. Without AshLib, open **Intel → Trade → Sector Exchange**. Select a listing, set a quantity, and click Buy or Sell. Review the price, fee and ownership change before confirming.
 
-Keep the mod installed on saves that use it. The Intel entry and financial state are serialized into the campaign. Selling your positions does not remove those references. Return to a pre-installation save to play without the mod.
+The Command tab was tested with AshLib 2.3.1 and LazyLib 3.0.0. Both libraries are optional for playing. Exchange appears after the other Command tabs. If the top row is full, look beside the Command button at the bottom of the Command screen. Leaving the tab cancels an unconfirmed order.
+
+To keep using Intel with AshLib enabled, set `useCommandTab` to `false` in `data/config/starmarket/settings.json` and restart the game. Both locations use the same saved portfolio.
+
+Keep the mod installed on saves that use it. The campaign stores the financial state and, when using Intel, the exchange entry. Selling your positions does not remove those references. Return to a pre-installation save to play without the mod.
 
 Back up older campaigns before loading them with 1.2.0. The game may show a version warning. Existing positions, subscriptions and price history carry over. The new index, watchlist, portfolio and company news histories start with the upgrade. Annual totals start with the recorded months in the open quarter. Upgrading from 1.0.0 also adds 24 companies at their reference prices. Keep your earlier save if you might return to an older mod version.
 
@@ -36,7 +40,7 @@ Choose a company and select **Research & alerts**. The chart shows the latest 7,
 
 ## Local listings
 
-Use **Intel → Trade → Sector Exchange → Local listings → Enable automatic listings**. This is optional and off by default. It runs a review immediately if one is due. **Stop new listings** pauses future reviews while existing shares, dividends and projects remain active. The choice stays with the save. Toggling it does not reset the review date.
+In the exchange, choose **Local listings → Enable automatic listings**. This is optional and off by default. It runs a review immediately if one is due. **Stop new listings** pauses future reviews while existing shares, dividends and projects remain active. The choice stays with the save. Toggling it does not reset the review date.
 
 - The exchange can list up to four new companies per review, 30 campaign days apart, up to 16 in total by default. Settlement stops at each review date during fast-forward. Each review sorts market IDs and inspects industries at up to 12 markets, continuing from its previous position. Some reviews may find fewer eligible producers.
 - Eligible markets are visible non-player settlements of size 3–12 in the active economy. A working industry must supply a supported commodity. A market can host one generated company alongside fixed companies in different industries. Hidden settlements, damaged industries and duplicate operations are skipped.
@@ -128,7 +132,8 @@ Edit `data/config/starmarket/settings.json` with the game closed. Restart to app
 | Setting | Default | Purpose |
 |---|---:|---|
 | background | true | Run the financial model on one reusable worker. Set false for synchronous processing |
-| diagnostics | false | Log Intel actions and timing summaries every 30 batches |
+| useCommandTab | true | Show Exchange in Command when AshLib is enabled. Set false to use Intel |
+| diagnostics | false | Log exchange actions and timing summaries every 30 batches |
 | dynamicCompanies | false | Automatic listings for campaigns without an explicit in-game choice |
 | maxDynamicCompanies | 16 | Maximum generated companies, 0–32. Lowering the limit preserves existing companies. Zero blocks new admissions |
 | notifyPayments | true | Show positive dividend and escrow payments on the campaign screen |
@@ -141,9 +146,9 @@ Live market observations, money transfers, saves and UI stay on the campaign thr
 
 If a newer economy update arrives before the last refresh finishes, the exchange uses only readings captured for the earlier dates. Unread companies get priority on the next pass. Repeated updates on the same date keep that priority. Companies keep their previous price and accrue no sales or expenses for unobserved days. Month-end still settles earlier earnings and adjusts prices for dividends. Offers that expire without a confirmed operating result refund subscriptions.
 
-Reloading preserves both the unfinished day's readings and the order in which companies will be checked next. The exchange checks live availability immediately for trading and Intel. The next economy update settles the previous interval using the saved readings, even if a market has disappeared or recovered since the last update.
+Reloading preserves both the unfinished day's readings and the order in which companies will be checked next. The exchange checks live availability immediately for trading and the exchange screens. The next economy update settles the previous interval using the saved readings, even if a market has disappeared or recovered since the last update.
 
-Orders are held during a refresh or pending close. Market reads can finish while Intel is paused. Use Refresh to see the result. If a close still needs to settle, advance time briefly. Confirmation rechecks that the company is available before moving credits. A worker failure triggers a synchronous retry. If repeated calculation fails, trading stops to protect the ledger. Check the game log for StarMarket messages.
+Orders are held during a refresh or pending close. Market reads can finish while the exchange is open and the campaign is paused. Use Refresh to see the result. If a close still needs to settle, advance time briefly. Confirmation rechecks that the company is available before moving credits. A worker failure triggers a synchronous retry. If repeated calculation fails, trading stops to protect the ledger. Check the game log for StarMarket messages.
 
 The definitions in `data/config/starmarket/securities.json` initialize new listings. Optional fields `briefingStake`, `boardStake` and `controlStake` set the percentage thresholds for each company. They default to 1, 25 and 51. Existing companies retain the original charter in their save. Keep stable IDs when adding definitions. Use a new campaign when testing changes to existing businesses.
 
@@ -158,4 +163,4 @@ From a source checkout on Windows, use PowerShell 7 and a JDK supporting `--rele
 .\build.ps1 -Package
 ```
 
-The build compiles against the local game API. Tests and game libraries are excluded from the mod JAR. The package is written to `dist/StarMarket-1.2.0.zip`.
+Building the Command adapter requires AshLib at compile time. The script looks for `mods/Ashlib*/jars/ashlib.jar` under the game directory. Set `STARMARKET_ASHLIB` to the full path of the JAR to choose a specific installation. The ZIP excludes AshLib, game libraries and all tests. It is written to `dist/StarMarket-1.2.0.zip`.

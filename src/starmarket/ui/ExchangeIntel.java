@@ -31,6 +31,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
     private transient boolean descending, plotHoldings;
     private transient TextFieldAPI searchBox, targetBox;
     private transient List<Company> rows;
+    private transient TooltipMakerAPI.ActionListenerDelegate actions;
 
     protected String getName() { return "Sector Exchange"; }
     public String getIcon() { return "graphics/icons/intel/tradefleet_valuable.png"; }
@@ -38,6 +39,9 @@ public final class ExchangeIntel extends BaseIntelPlugin {
     public boolean hasLargeDescription() { return true; }
     @Override public void notifyPlayerAboutToOpenIntelScreen() {
         super.notifyPlayerAboutToOpenIntelScreen();
+        cancelPreview();
+    }
+    void cancelPreview() {
         proposed = message = null;
         ticket = null;
         error = false;
@@ -66,6 +70,10 @@ public final class ExchangeIntel extends BaseIntelPlugin {
     }
 
     public void createLargeDescription(CustomPanelAPI panel, float width, float height) {
+        renderExchange(panel,width,height,null);
+    }
+    void renderExchange(CustomPanelAPI panel,float width,float height,TooltipMakerAPI.ActionListenerDelegate listener) {
+        actions=listener;
         Campaign run = Campaign.current();
         if (run == null) {
             TooltipMakerAPI empty = panel.createUIElement(width,height,true);
@@ -158,7 +166,8 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             this.x=x;
             w=width-25;
             t=p.createUIElement(width-4,height-4,true);
-            // Intel installs the native listener for these elements. Keep it for buttonPressConfirmed.
+            // Intel supplies its own listener. Command needs the delegate before creating controls.
+            if (actions!=null) t.setActionListenerDelegate(actions);
             t.setButtonFontDefault();
             t.setTitleOrbitronLarge();
         }
@@ -184,7 +193,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             t.setButtonFontDefault();
         }
         void pair(String a,String first,String b,String second) {
-            if (w < 228) { button(a,first); button(b,second); return; }
+            if (w < 228 && (w<184 || !"prevPage".equals(first))) { button(a,first); button(b,second); return; }
             float half = (w-6)/2;
             t.addButton(a,first,half,24,5);
             t.addButton(b,second,half,24,-24).getPosition().setXAlignOffset(half+6);
@@ -704,6 +713,11 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         message=price==0 ? "Alert cleared." : "Closing price alert set at "+money(price)+" cr.";
     }
     @Override public void buttonPressConfirmed(Object id,IntelUIAPI ui) {
+        handleAction(id);
+        ui.updateUIForItem(this);
+    }
+    void handleAction(Object id) {
+        if (id instanceof TableRowClickData row) id=row.rowId;
         if (!(id instanceof String cmd)) return;
         Campaign run=Campaign.current();
         if (run==null) return;
@@ -783,6 +797,5 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             message=ex.getMessage()==null?"Unable to process action.":ex.getMessage();
             if (!(ex instanceof IllegalArgumentException)) Global.getLogger(getClass()).warn("StarMarket order",ex);
         }
-        ui.updateUIForItem(this);
     }
 }
