@@ -29,6 +29,7 @@ public final class Simulation {
                     if (c.offer != null && b.day >= c.offer.deadline) refund(b,c);
                     // A halt blocks trades and new business, not an already earned dividend.
                     if (monthEnd) settleMonth(b,c,closing.lengthOfMonth());
+                    c.previous=c.quote;
                 } else {
                     c.suspension = "";
                     step(b,c,s,r,monthEnd,closing.lengthOfMonth());
@@ -148,18 +149,13 @@ public final class Simulation {
         c.yearMonths++;
         if (c.watched || c.held>0)
             b.dispatch(c,"Monthly profit "+signed(c.profit())+" cr. Dividend pool "+money(c.distributed)+" cr.");
-        double credit = c.distributed * (double)c.held / c.shares + c.residual;
-        c.lastDividend = (long)Math.floor(credit);
-        c.residual = credit - c.lastDividend;
+        c.lastDividend = dividend(c);
         c.dividends = Math.addExact(c.dividends,c.lastDividend);
         b.wallet = Math.addExact(b.wallet,c.lastDividend);
         // Mark ex-dividend now. The lower cash balance feeds subsequent daily targets.
         long before=c.quote;
         c.quote = Math.max(10,c.quote - Math.round(c.distributed/(double)c.shares));
-        if (c.suspended() && c.quote!=before) {
-            c.previous=before;
-            c.recordClose();
-        }
+        if (c.suspended() && c.quote!=before) c.recordClose();
         if (c.held > 0) {
             b.entry(c.spec.ticker + "   Dividend " + signed(c.lastDividend) + " on " + c.held + " shares");
             if (c.distributed == 0) b.dispatch(c,"Dividend suspended: " +
@@ -173,6 +169,17 @@ public final class Simulation {
             } else b.dispatch(c,"Motion lapsed after share sale");
             c.motion = 0;
         }
+    }
+
+    private static long dividend(Company c) {
+        if (c.held==0 || c.distributed==0) return 0;
+        long amount=Math.multiplyExact(c.distributed,c.held);
+        long cents=amount/c.shares, fraction=amount%c.shares;
+        if (fraction==0) return cents;
+        c.includeShareCount(c.shares);
+        long units=c.dividendRemainder+fraction*(c.dividendScale/c.shares);
+        c.dividendRemainder=units%c.dividendScale;
+        return cents+units/c.dividendScale;
     }
 
     private static void projects(Book b, Company c, Signal s, double output) {

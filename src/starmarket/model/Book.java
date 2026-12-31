@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 
 /** The only durable financial state. Money is in hundredths of a credit. */
 public final class Book {
-    public static final int SCHEMA = 7;
+    public static final int SCHEMA = 8;
     public int schema = SCHEMA;
     public long seed, day, revision, wallet;
     // Until the player makes an explicit choice the configuration supplies the default.
@@ -94,7 +94,9 @@ public final class Book {
         public long alertAbove, alertBelow;
         public ArrayList<String> dispatches=new ArrayList<>();
         public int reportMonths, months, statementDays;
-        public double salesAcc, expenseAcc, earnings, residual;
+        public double salesAcc, expenseAcc, earnings;
+        public double residual; // Legacy fractional cent, read only during migration.
+        public long dividendRemainder, dividendScale=1;
         public int days, policy, motion, completed, attempts;
         public String reason = "Opening reference price", suspension = "";
         public long[] closes = new long[90];
@@ -135,8 +137,24 @@ public final class Book {
         public int volume() { return Math.max(0, spec.liquidity - traded); }
         public double stake() { return 100d * held / shares; }
         public boolean suspended() { return !suspension.isEmpty(); }
+        public boolean trading() { return !suspended() && (!spec.founder || publicIssue); }
+        public boolean hasMove() { return trading() && count>=2; }
         public long escrow() { return offer == null ? 0 : offer.price * offer.subscribed; }
         public long profit() { return revenue - expenses; }
+        // Keep fractions of one cent exact across rights issues. At most three
+        // share counts (initial plus two issues) fit even before reducing by GCD.
+        void includeShareCount(int count) {
+            if (dividendScale%count==0) return;
+            long a=dividendScale, b=count;
+            while (b!=0) {
+                long remainder=a%b;
+                a=b;
+                b=remainder;
+            }
+            long factor=count/a;
+            dividendScale=Math.multiplyExact(dividendScale,factor);
+            dividendRemainder=Math.multiplyExact(dividendRemainder,factor);
+        }
         public void recordClose() {
             closes[cursor] = quote;
             cursor = (cursor + 1) % closes.length;
@@ -161,6 +179,7 @@ public final class Book {
         public double stability = 7, access = 0.75;
         public boolean disrupted, lost, war, rivalDown, missing;
         public String location = "";
+        public transient String factionName, commodityName;
     }
     public static final class Interval {
         public long through;
@@ -268,6 +287,27 @@ public final class Book {
                 c.yearPool=c.quarterPool;
             }
             schema=7;
+        }
+        if (schema==7) {
+            for (Company c:stocks.values()) {
+                c.dividendScale=1;
+                c.dividendRemainder=0;
+                if (c.residual==0) continue;
+                // Round the old approximation to the nearest attainable fraction.
+                c.includeShareCount(c.spec.shares);
+                int firstIssue=c.spec.shares+c.spec.shares/10;
+                if (!c.spec.founder && c.shares>firstIssue) c.includeShareCount(firstIssue);
+                c.includeShareCount(c.shares);
+                c.dividendRemainder=Math.round(c.residual*c.dividendScale);
+                c.residual=0;
+                if (c.dividendRemainder==c.dividendScale) {
+                    c.dividendRemainder=0;
+                    c.dividends=Math.addExact(c.dividends,1);
+                    wallet=Math.addExact(wallet,1);
+                    entry(c.spec.ticker+"   Dividend rounding correction +0.01");
+                }
+            }
+            schema=8;
         }
     }
     public static String date(long day) {

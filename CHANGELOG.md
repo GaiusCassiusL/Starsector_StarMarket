@@ -8,7 +8,9 @@
 - Watch companies, set one-shot upper and lower price alerts, and review triggered alerts.
 - Search listings and filter by industry, availability, ownership or watchlist. Sort by price, ticker, movement, stake or volatility.
 - Read company news, previous and current cycle statements, volatility, peak-to-trough declines and operating warnings.
-- Upgrade existing books to schema 7. Preserve holdings and price histories. New research histories start at upgrade, and annual accounting retains the open quarter's recorded statements.
+- Keep the exchange running if an alert or payment message fails to display. Repeated updates on one date preserve the refresh order.
+- Exclude private charters from public indices until a successful IPO. Search by faction and commodity display names. Put unavailable daily changes and volatility estimates last in either sort direction.
+- Upgrade existing books to schema 8. Carry fractional dividends exactly across share issues and correct cents left unpaid by earlier rounding. Preserve holdings and price histories. When upgrading from 1.1.x, new research histories start at upgrade and annual accounting retains the open quarter's recorded statements.
 
 ## 1.1.2
 

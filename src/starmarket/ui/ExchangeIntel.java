@@ -55,8 +55,14 @@ public final class ExchangeIntel extends BaseIntelPlugin {
                 value > 0 ? Misc.getPositiveHighlightColor() : Misc.getTextColor();
     }
     private static String move(Company c) {
+        if (c.suspended()) return "HALT";
+        if (!c.trading()) return "Private";
+        if (c.count<2) return "--";
         double d = 100d*(c.quote-c.previous)/c.previous;
         return (d>0?"+":"") + percent(d);
+    }
+    private static Color moveColor(Company c) {
+        return change(c.hasMove() ? c.quote-c.previous : 0);
     }
 
     public void createLargeDescription(CustomPanelAPI panel, float width, float height) {
@@ -249,6 +255,8 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         v.pair("Sort by "+sort.title,"sort",descending?"Descending":"Ascending","direction");
         v.field("Listings",range());
         if (rows.isEmpty()) { v.line("No listings match. Clear the filters or try another search."); return; }
+        if (sort==Sort.RISK) v.line("Volatility ranks trading stocks with at least three closes. Unranked listings appear last.");
+        if (sort==Sort.MOVE) v.line("Daily change ranks trading stocks with two closes. Unranked listings appear last.");
         pageButtons(v);
         if (v.w >= 605) {
             v.t.beginTable(getFactionForUIColors(),31f,"Stock",68f,"Company",v.w*.36f,
@@ -256,7 +264,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             v.t.makeTableItemsClickable();
             for (Company c : visible()) {
                 v.t.addRow(Misc.getHighlightColor(),c.spec.ticker,Alignment.LMID,Misc.getTextColor(),c.spec.name,
-                        money(c.quote),change(c.quote-c.previous),c.suspended()?"HALT":move(c),
+                        money(c.quote),moveColor(c),move(c),
                         Alignment.LMID,Misc.getBasePlayerColor(),c.suspended()?c.suspension:c.reason);
                 v.t.setIdForAddedRow("pick:"+c.spec.id);
             }
@@ -268,7 +276,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         }
         for (Company c : visible()) {
             v.button(c.spec.ticker + "    " + c.spec.name,"pick:"+c.spec.id);
-            v.field(money(c.quote) + " cr",c.suspended()?"Suspended":move(c),change(c.quote-c.previous));
+            v.field(money(c.quote) + " cr",move(c),moveColor(c));
             v.t.addPara(c.suspended()?c.suspension:c.reason,Misc.getBasePlayerColor(),2);
             v.t.addSpacer(4);
         }
@@ -310,7 +318,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
     }
     private void indices(View v,Book b) {
         v.title("Market indices");
-        v.line("Each active stock carries equal weight. Indices start at 1,000 and track closing prices, excluding dividends.");
+        v.line("Indices give equal weight to publicly traded stocks. They start at 1,000 and track closing prices, excluding dividends.");
         if (b.indices.isEmpty()) { v.line("Waiting for the first trading day."); return; }
         if (!b.indices.containsKey(indexKey)) indexKey=MarketData.SECTOR;
         Series selectedIndex=b.indices.get(indexKey);
@@ -335,7 +343,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             if (!c.watched && c.alertAbove==0 && c.alertBelow==0) continue;
             empty=false;
             v.button(c.spec.ticker+"   "+c.spec.name,"pick:"+c.spec.id);
-            v.field(c.suspended() ? "Halted" : "Close",money(c.quote)+"   "+move(c),change(c.quote-c.previous));
+            v.field("Close",money(c.quote)+"   "+move(c),moveColor(c));
             if (c.alertAbove>0) v.line("Upper target   "+money(c.alertAbove));
             if (c.alertBelow>0) v.line("Lower target   "+money(c.alertBelow));
         }
@@ -437,7 +445,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
     private void company(View v,Campaign run,Company c) {
         Rules r = run.rules;
         v.title(c.spec.ticker + "   /   " + money(c.quote) + " cr");
-        v.t.addPara(c.spec.name + "    " + move(c),change(c.quote-c.previous),5);
+        v.t.addPara(c.spec.name + "    " + move(c),moveColor(c),5);
         v.pair("Research & alerts","research",c.watched?"Unwatch":"Watch","watchToggle");
         v.line(c.spec.description);
         v.t.addPara(c.reason,Misc.getBasePlayerColor(),5);
@@ -698,7 +706,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
                 else if (cmd.equals("industry")) { industry=nextIndustry(run.book()); listingPage=0; }
                 else if (cmd.startsWith("span:")) span=number(cmd);
                 else if (cmd.startsWith("index:")) indexKey=cmd.substring(6);
-                else if (cmd.equals("browseIndex")) { resetScreen(); industry=indexKey; page="board"; }
+                else if (cmd.equals("browseIndex")) { resetScreen(); industry=indexKey; filter=Filter.ACTIVE; page="board"; }
                 else if (cmd.equals("plotValue") || cmd.equals("plotReturn")) plotHoldings=cmd.equals("plotValue");
                 else if (cmd.equals("watchToggle")) {
                     run.command(version,draft->watch(draft,draft.stocks.get(selected)));

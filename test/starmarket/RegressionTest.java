@@ -162,7 +162,7 @@ final class RegressionTest extends Campaign.Host {
                     "all companies reflect recovery on 1 February");
         } finally { run.dispose(); }
     }
-    private void repeatedOverlap(boolean worker) throws Exception {
+    private void repeatedOverlap(boolean worker,int framesBeforeReplacement) throws Exception {
         Config cfg=load();
         cfg.rules.background=worker;
         Book b=start();
@@ -173,6 +173,10 @@ final class RegressionTest extends Campaign.Host {
             // issuer must be served per pass even on a slow machine.
             for (int i=0;i<b.stocks.size();i++) {
                 run.reportEconomyTick(i);
+                if (framesBeforeReplacement>=0) {
+                    for (int n=0;n<framesBeforeReplacement;n++) frame(run);
+                    run.reportEconomyMonthEnd();
+                }
                 frame(run);
                 today++;
             }
@@ -376,7 +380,8 @@ final class RegressionTest extends Campaign.Host {
         tickers();
         for (boolean worker : new boolean[]{false,true}) {
             new RegressionTest().trigger(worker);
-            new RegressionTest().repeatedOverlap(worker);
+            // Single tick, then replacements before any reads, mid-pass and after completion.
+            for (int frames:new int[]{-1,0,1,32}) new RegressionTest().repeatedOverlap(worker,frames);
             new RegressionTest().pausedOrder(worker);
             for (boolean partial : new boolean[]{false,true}) {
                 new RegressionTest().overlap(worker,false,partial);

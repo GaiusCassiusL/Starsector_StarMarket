@@ -44,6 +44,62 @@ final class MarketDataTest {
         check(b.performance.count==90 && b.holdings.count==90 && market.count==90,"bounded history");
         check(b.performance.at(89)==a.realized,"ring ordering");
     }
+    private static void privateCharter() {
+        Book b=start(), control=b.snapshot();
+        charter(b,"haven","Haven","player",5,CHARTER_COST);
+        Company c=b.stocks.get("charter_haven");
+        Rules r=config.rules;
+        var inputs=signals(b);
+        Simulation.advance(b,r,inputs,b.day+1);
+        Simulation.openOffer(b,c,true);
+        Simulation.advance(b,r,inputs,c.offer.deadline-1);
+        Simulation.advance(control,r,inputs,b.day);
+        for (String key:List.of(SECTOR,"spaceport")) {
+            Series actual=b.indices.get(key), expected=control.indices.get(key);
+            check(actual.members==expected.members && Arrays.equals(actual.points,expected.points),
+                    "no private returns before the IPO closes");
+        }
+        check(!screen(b,"CH1",Filter.ACTIVE,"spaceport",Sort.SYMBOL,false).contains(c)
+                && screen(b,"CH1",Filter.OWNED,"",Sort.SYMBOL,false).contains(c)
+                && b.holdings.at(0)==c.held*bid(c,r),"private company remains in portfolio only");
+        Simulation.advance(b,r,inputs,b.day+1);
+        check(c.publicIssue && b.indices.get(SECTOR).members==b.stocks.size() &&
+                b.indices.get("spaceport").members==control.indices.get("spaceport").members+1 &&
+                screen(b,"CH1",Filter.ACTIVE,"spaceport",Sort.SYMBOL,false).contains(c),
+                "funded charter joins public indices and trading filter");
+    }
+    private static void searchAndRank() {
+        Book b=start();
+        for (var term:Map.of("Heavy Machinery","heavy_machinery","Tri-Tachyon","tritachyon",
+                "Persean League","persean").entrySet()) {
+            var ids=screen(b,term.getValue(),Filter.ALL,"",Sort.SYMBOL,false);
+            check(!ids.isEmpty() && screen(b,term.getKey(),Filter.ALL,"",Sort.SYMBOL,false).equals(ids),
+                    "display name search "+term.getKey());
+        }
+        b.observations=signals(b);
+        Signal signal=b.observations.get("apc");
+        signal.factionName="Colonial Union";
+        signal.commodityName="Refined Propellant";
+        for (String query:List.of("colonial union","refined propellant"))
+            check(screen(b,query,Filter.ALL,"",Sort.SYMBOL,false).equals(List.of(b.stocks.get("apc"))),
+                    "search live display name "+query);
+        b.stocks.keySet().retainAll(Set.of("apc","ccs","ipg","eve"));
+        var inputs=signals(b);
+        inputs.get("apc").disrupted=true;
+        Simulation.advance(b,config.rules,inputs,b.day+1);
+        inputs.get("apc").missing=true;
+        Simulation.advance(b,config.rules,inputs,b.day+20);
+        Company halted=b.stocks.get("apc"), young=b.stocks.get("eve");
+        check(halted.previous==halted.quote && halted.suspended(),"no stale daily movement");
+        for (Sort sort:List.of(Sort.MOVE,Sort.RISK)) {
+            young.count=sort==Sort.MOVE ? 1 : 2;
+            for (boolean reverse:List.of(false,true)) {
+                List<Company> rows=screen(b,"",Filter.ALL,"",sort,reverse);
+                check(rows.size()==4 && rows.get(2)==halted && rows.get(3)==young,
+                        "rank unavailable values last in ticker order");
+            }
+        }
+    }
     private static void annual() {
         Book b=start();
         Company a=b.stocks.get("apc");
@@ -121,6 +177,8 @@ final class MarketDataTest {
     }
     static void verify() {
         indicesAndPortfolio();
+        privateCharter();
+        searchAndRank();
         annual();
         alertsAndScreen();
         upgrade();

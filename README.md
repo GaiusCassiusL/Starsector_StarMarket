@@ -12,20 +12,24 @@ Keep the mod installed on saves that use it. The Intel entry and financial state
 
 Back up older campaigns before loading them with 1.2.0. The game may show a version warning. Existing positions, subscriptions and price history carry over. The new index, watchlist, portfolio and company news histories start with the upgrade. Annual totals start with the recorded months in the open quarter. Upgrading from 1.0.0 also adds 24 companies at their reference prices. Keep your earlier save if you might return to an older mod version.
 
-If an older campaign missed a quarter close, the upgrade retains the latest verifiable monthly statement from the current quarter. It leaves the wallet and past dividend payments unchanged. A repaired quarterly report can cover fewer than three months.
+If an older campaign missed a quarter close, the upgrade retains the latest verifiable monthly statement from the current quarter. A repaired quarterly report can cover fewer than three months.
+
+The upgrade converts fractional dividends to exact units. If an older save left a whole cent unpaid because of rounding, the exchange credits it once and records a dividend rounding correction in the ledger. This also applies to positions you already sold.
 
 IPG now tracks organics at Cethlenn, including in upgraded saves. If a new fixed listing needs a symbol used by a generated company, the generated company receives a numbered suffix. The Sector wire announces the change. The investment stays with the same company. Historical ledger entries retain the symbol in use at the time.
 
 ## Research and alerts
 
-Open **Market overview** and enter part of a ticker, name, market, faction or commodity. Click Search. Click the list and industry filters to cycle through their choices. You can sort by ticker, price, daily movement, ownership or volatility. Clear all restores the original order and shows the full roster.
+Open **Market overview** and enter part of a ticker, name, market, faction or commodity. Search accepts display names such as Heavy Machinery, Tri-Tachyon and Persean League as well as internal IDs. Click the list and industry filters to cycle through their choices. You can sort by ticker, price, daily movement, ownership or volatility. Clear all restores the original order and shows the full roster.
+
+Daily movement needs two closes and volatility needs three. Private and suspended companies appear at the end of both rankings, along with stocks that have too little price history.
 
 Choose a company and select **Research & alerts**. The chart shows the latest 7, 30 or 90 available closes. Hover over the line to read individual values. Suspensions can leave gaps between recorded prices. The research page also shows company announcements, unpaid losses, trading limits and current operating risks.
 
 - **Volatility** is the standard deviation of up to 30 consecutive percentage changes in the closing price. **Largest fall** measures the biggest percentage decline from a prior peak over the same window. Short histories give less information.
 - **Watchlist & alerts** shows watched stocks and any company with a live target. Enter a price in credits above or below the latest close and select the matching direction. Each target fires once on a qualifying active close. Setting an alert also watches the company. Unwatching leaves active targets in place until you clear them. The latest 32 triggered alerts and 16 dispatches per company survive saves.
 - **Annual statements** show sales, costs, profit and dividend pools for the previous cycle and the current year to date. They count completed monthly statements. Partial months contribute only recorded earnings.
-- **Market indices** use a base of 1,000 points. Each day, the composite and industry levels change by the average percentage price move of the active members. A new listing contributes its first price move at the next close. A group with no active members keeps its level. Indices omit dividends. Select an industry and choose Browse these companies to see its listings.
+- **Market indices** start at 1,000 points. Each day, the composite and industry levels change by the average percentage price move of publicly traded members. A charter joins when its IPO succeeds. Suspended stocks sit out until they resume trading. A group with no active members keeps its level. Indices omit dividends. Select an industry and choose Browse these companies to see its currently trading stocks.
 - **Portfolio history** switches between the value of shares at bid and cumulative gains including dividends. Buying shares changes holdings value immediately. Depositing capital does not count as a gain. The charts update at settlement and keep 90 daily points.
 
 ## Local listings
@@ -86,7 +90,7 @@ Each business models its own sales, costs, cash reserve and unpaid losses. The m
 | SCT | Suddene Consumer Technologies | Suddene, domestic goods |
 | AIL | Ailmar Produce Lines | Ailmar, food |
 
-At month end, the company covers its expenses and outstanding losses before sharing profits. Its reserve target limits distributions. You receive the fraction of the dividend pool represented by the shares you hold at the cutoff. The full pool leaves the company, and prices adjust for the payout. A partial first month accrues only the days simulated. A loss or depleted treasury can suspend dividends.
+At month end, the company covers its expenses and outstanding losses before sharing profits. Its reserve target limits distributions. You receive the fraction of the dividend pool represented by the shares you hold at the cutoff. Fractions of a cent carry forward for that company, even across a change in share count. The full pool leaves the company, and prices adjust for the payout. A partial first month accrues only the days simulated. A loss or depleted treasury can suspend dividends.
 
 If an underlying market or required definition disappears, trading is suspended. The company keeps your shares and settles the days it operated, including any dividend due and the corresponding price adjustment. Months without any observations leave the last statement in place and pay nothing. Quarterly reports cover only months settled in that quarter. A change of faction control affects operating results while the market exists.
 
@@ -127,7 +131,7 @@ Edit `data/config/starmarket/settings.json` with the game closed. Restart to app
 
 Live market observations, money transfers, saves and UI stay on the campaign thread. The worker uses copied state and plain values. The operating system chooses its CPU core. Regular economy refreshes read up to eight stocks per frame with a soft 0.25 ms budget, even across date changes. A close waits for any market observations it needs. Loading takes an initial sample and saving finishes outstanding updates before serialization. Discovery stops requesting market lists when disabled or at capacity. Handing off a small calculation can take longer than running it directly. Set `background` to `false` to compare performance on your system.
 
-If a newer economy update arrives before the last refresh finishes, the exchange uses only readings captured for the earlier dates. Unread companies get priority on the next pass. They keep their previous price and accrue no sales or expenses for the unobserved days. Month-end still settles earlier earnings and adjusts prices for dividends. Offers that expire without a confirmed operating result refund subscriptions.
+If a newer economy update arrives before the last refresh finishes, the exchange uses only readings captured for the earlier dates. Unread companies get priority on the next pass. Repeated updates on the same date keep that priority. Companies keep their previous price and accrue no sales or expenses for unobserved days. Month-end still settles earlier earnings and adjusts prices for dividends. Offers that expire without a confirmed operating result refund subscriptions.
 
 Orders are held during a refresh or pending close. Market reads can finish while Intel is paused. Use Refresh to see the result. If a close still needs to settle, advance time briefly. Confirmation rechecks that the company is available before moving credits. A worker failure triggers a synchronous retry. If repeated calculation fails, trading stops to protect the ledger. Check the game log for StarMarket messages.
 

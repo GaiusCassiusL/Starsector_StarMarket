@@ -29,15 +29,17 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         final ArrayDeque<Spec> remaining = new ArrayDeque<>();
         final Map<String,MarketAPI> markets = new HashMap<>();
         final LinkedHashMap<String,Signal> next = new LinkedHashMap<>();
-        Sample(Book book, long since) {
+        Sample(Book book, long since, Set<String> order) {
             this.since=since;
-            for (Company c : book.stocks.values()) remaining.add(c.spec);
+            for (String id:order) remaining.add(book.stocks.get(id).spec);
         }
         Sample(Book book, long since, Sample interrupted) {
             this.since=since;
-            // Give unread issuers first turn during sustained fast-forward.
-            remaining.addAll(interrupted.remaining);
+            // Rotate only when an interval was sealed. A replacement tick on
+            // the same date must re-read the same priority group first.
+            if (since>interrupted.since) remaining.addAll(interrupted.remaining);
             for (String id : interrupted.next.keySet()) remaining.add(book.stocks.get(id).spec);
+            if (since<=interrupted.since) remaining.addAll(interrupted.remaining);
         }
     }
     boolean saving;
@@ -57,15 +59,20 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         sync = !rules.background;
         observed = book.pending.isEmpty() ? book.day : book.pending.get(book.pending.size()-1).through;
         LinkedHashMap<String,Signal> saved = book.observations;
-        refresh=new Sample(book,observed);
+        refresh=new Sample(book,observed,book.stocks.keySet());
         sample(Integer.MAX_VALUE);
         if (rules.diagnostics) Global.getLogger(getClass()).info("[StarMarket] Initial sample microseconds: " + maxSample/1000);
         maxSample = 0;
         if (saved != null) {
             for (var e : saved.entrySet()) {
                 Signal current = observations.get(e.getKey());
-                if (current != null && !current.missing && !e.getValue().missing)
-                    observations.put(e.getKey(),e.getValue());
+                Signal prior=e.getValue();
+                if (current != null && !current.missing && !prior.missing) {
+                    // Keep the saved day's economics but use this installation's display names.
+                    prior.factionName=current.factionName;
+                    prior.commodityName=current.commodityName;
+                    observations.put(e.getKey(),prior);
+                }
             }
         }
     }
@@ -132,12 +139,14 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         // Live MarketAPI objects already describe the new tick. Seal the old
         // interval before touching them again. Absent entries are unobserved,
         // never assumed to have operated at a later tick's production level.
-        if (refresh!=null && now>refresh.since) {
-            queueThrough(now,refresh.next);
-            refresh=new Sample(book,now,refresh);
+        if (refresh==null) {
+            queueThrough(now,observations);
+            // A second callback may replace even a completed pass on this date.
+            refresh=new Sample(book,now,observations.keySet());
         } else {
-            if (refresh==null) queueThrough(now,observations);
-            refresh=new Sample(book,now);
+            if (now>refresh.since) queueThrough(now,refresh.next);
+            else if (now==refresh.since && refresh.next.isEmpty()) return;
+            refresh=new Sample(book,now,refresh);
         }
     }
     void beforeSave() {
@@ -192,12 +201,19 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
             SectorAPI sector = Global.getSector();
             Signal s = new Signal();
             MarketAPI m = markets.computeIfAbsent(d.market, id -> sector.getEconomy().getMarket(id));
-            if (m == null || !m.isInEconomy() || m.isHidden()
-                || sector.getFaction(d.faction)==null || Global.getSettings().getCommoditySpec(d.commodity)==null) {
+            if (m == null || !m.isInEconomy() || m.isHidden()) {
+                s.missing = true;
+                return s;
+            }
+            FactionAPI faction=sector.getFaction(d.faction);
+            CommoditySpecAPI commodity=Global.getSettings().getCommoditySpec(d.commodity);
+            if (faction==null || commodity==null) {
                 s.missing = true;
                 return s;
             }
             s.location = m.getName();
+            s.factionName=faction.getDisplayName();
+            s.commodityName=commodity.getName();
             s.size = m.getSize();
             s.stability = m.getStabilityValue();
             s.access = m.getAccessibilityMod().computeEffective(0);
@@ -321,6 +337,14 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         worker.close();
         Global.getLogger(getClass()).warn("StarMarket retrying on campaign thread from " + date(book.day),error);
     }
+    // Settlement is already committed. UI failures must not trigger a financial retry.
+    private void notifyPlayer(String type,Runnable send) {
+        try { send.run(); }
+        catch (RuntimeException | LinkageError error) {
+            if (warned.add("notification:"+type))
+                Global.getLogger(getClass()).warn("StarMarket could not display "+type+" notification",error);
+        }
+    }
     private void accept(Worker.Output result) {
         long start = System.nanoTime();
         if (disposed || result.sourceRevision() != book.revision) return;
@@ -331,8 +355,9 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         long payout = next.wallet-book.wallet;
         long fired = next.alertCount-book.alertCount;
         publish(next);
-        if (fired>0) host.notifyAlert(fired==1 ? next.alerts.get(0) : fired+" alerts. See the exchange watchlist.");
-        if (payout > 0 && rules.notify) host.notifyPayment(payout);
+        if (fired>0) notifyPlayer("alert",()->host.notifyAlert(
+                fired==1 ? next.alerts.get(0) : fired+" alerts. See the exchange watchlist."));
+        if (payout>0 && rules.notify) notifyPlayer("payment",()->host.notifyPayment(payout));
         maxApply = Math.max(maxApply,System.nanoTime()-start);
         maxCompute = Math.max(maxCompute,result.nanos());
         if (++batches % 30 == 0 && rules.diagnostics) {

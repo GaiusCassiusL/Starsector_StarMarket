@@ -43,9 +43,11 @@ public final class MarketData {
     }
     static void observe(Book b,Company c,long before) {
         if (c.suspended()) return;
-        double change=(c.quote-before)/(double)before;
-        add(b,SECTOR,change);
-        add(b,industry(c),change);
+        if (c.trading()) {
+            double change=(c.quote-before)/(double)before;
+            add(b,SECTOR,change);
+            add(b,industry(c),change);
+        }
         if (c.alertAbove>0 && c.quote>=c.alertAbove) {
             b.alert(c,"Closed at "+money(c.quote)+" cr, reaching the upper target of "+money(c.alertAbove)+".");
             c.alertAbove=0;
@@ -95,8 +97,37 @@ public final class MarketData {
         public final String title;
         Sort(String title) { this.title=title; }
     }
+    private static String normalize(String text) {
+        return text.toLowerCase(Locale.ROOT).replace('_',' ').replace('-',' ');
+    }
+    private static boolean matches(Book b,Company c,String query) {
+        Spec s=c.spec;
+        Signal live=b.observations==null ? null : b.observations.get(s.id);
+        // Retain both the IDs and familiar names, even for a suspended or older listing.
+        String faction=switch(s.faction) {
+            case "persean" -> "Persean League";
+            case "tritachyon" -> "Tri-Tachyon";
+            case "independent" -> "Independents";
+            default -> s.faction;
+        };
+        String fields=String.join("\n",s.ticker,s.name,s.market,s.faction,faction,s.commodity,label(industry(c)),
+                live==null ? "" : live.location,
+                live==null || live.factionName==null ? "" : live.factionName,
+                live==null || live.commodityName==null ? "" : live.commodityName);
+        return normalize(fields).contains(query);
+    }
+    private static Comparator<Company> ranking(List<Company> rows,Sort sort,boolean descending) {
+        Map<Company,Double> values=new HashMap<>();
+        for (Company c:rows) {
+            if (sort==Sort.MOVE && c.hasMove()) values.put(c,c.quote/(double)c.previous);
+            if (sort==Sort.RISK && c.trading() && c.count>=3) values.put(c,risk(c).volatility());
+        }
+        // Companies without a comparable value follow the ranked rows in both directions.
+        Comparator<Double> order=descending ? Comparator.reverseOrder() : Comparator.naturalOrder();
+        return Comparator.comparing(values::get,Comparator.nullsLast(order));
+    }
     public static List<Company> screen(Book b,String text,Filter filter,String group,Sort sort,boolean descending) {
-        String query=text.strip().toLowerCase(Locale.ROOT);
+        String query=normalize(text.strip());
         List<Company> results=new ArrayList<>();
         for (Company c:b.stocks.values()) {
             if (!group.isEmpty() && !industry(c).equals(group)) continue;
@@ -104,30 +135,26 @@ public final class MarketData {
                 case ALL -> true;
                 case WATCHED -> c.watched;
                 case OWNED -> c.held>0;
-                case ACTIVE -> !c.suspended();
+                case ACTIVE -> c.trading();
                 case HALTED -> c.suspended();
             };
             if (!matches) continue;
-            if (!query.isEmpty()) {
-                Spec s=c.spec;
-                Signal live=b.observations==null ? null : b.observations.get(s.id);
-                String fields=String.join(" ",s.ticker,s.name,s.market,s.faction,s.commodity,label(industry(c)),
-                        live==null ? "" : live.location);
-                if (!fields.toLowerCase(Locale.ROOT).contains(query)) continue;
-            }
+            if (!query.isEmpty() && !matches(b,c,query)) continue;
             results.add(c);
         }
-        if (sort!=Sort.LISTED) {
-            Comparator<Company> cmp=switch(sort) {
-                case SYMBOL -> Comparator.comparing(c->c.spec.ticker);
-                case PRICE -> Comparator.comparingLong(c->c.quote);
-                case MOVE -> Comparator.comparingDouble(c->c.quote/(double)c.previous);
-                case STAKE -> Comparator.comparingDouble(Company::stake);
-                case RISK -> Comparator.comparingDouble(c->risk(c).volatility());
-                default -> throw new IllegalStateException();
-            };
-            results.sort((descending ? cmp.reversed() : cmp).thenComparing(c->c.spec.ticker));
-        } else if (descending) Collections.reverse(results);
+        if (sort==Sort.LISTED) {
+            if (descending) Collections.reverse(results);
+            return results;
+        }
+        Comparator<Company> cmp=switch(sort) {
+            case SYMBOL -> Comparator.comparing(c->c.spec.ticker);
+            case PRICE -> Comparator.comparingLong(c->c.quote);
+            case STAKE -> Comparator.comparingDouble(Company::stake);
+            case MOVE,RISK -> ranking(results,sort,descending);
+            default -> throw new IllegalStateException();
+        };
+        if (descending && sort!=Sort.MOVE && sort!=Sort.RISK) cmp=cmp.reversed();
+        results.sort(cmp.thenComparing(c->c.spec.ticker));
         return results;
     }
 }

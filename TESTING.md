@@ -2,19 +2,25 @@
 
 ## Reproducible checks
 
-Run `./build.ps1 -Package -Bench` with Starsector 0.98.5a-RC10 installed. The suite passed 5,292 checks per configuration on bundled Java 17.0.10, Java 28-beta with the game serializer and Java 28-beta with Mikohime XStream 1.4.21. The archive check verified all seven files. The game profiles, frame sampler and temporary test driver used below are excluded.
+Run `./build.ps1 -Package -Bench` with Starsector 0.98.5a-RC10 installed. The suite passed 5,329 checks per configuration on bundled Java 17.0.10, Java 28-beta with the game serializer and Java 28-beta with Mikohime XStream 1.4.21. The archive check verified all seven files. The game profiles, frame sampler and temporary test driver used below are excluded.
 
 - The benchmark replays 1,095 days with 48 companies, outages, shortages, rights subscriptions and ten serialization round trips. Synchronous and background results matched down to the serialized financial state. The run recorded 96 completed projects, 62,959.67 cr in dividends and 60,891.50 cr after subscriptions.
 - Tests cover equal-weight indices during suspensions, realized returns after selling, chart selection and negative values, filters and ordering, risk calculations, annual rollover, single-use alerts, migration and bounded histories.
-- In three 90-day trials with 48 companies, the 95th percentile of the busiest daily campaign-thread call was 35.9, 37.6 and 39.1 µs with the worker, and 39.4, 43.7 and 70.7 µs in synchronous mode. Both modes produced identical credits and books at 8, 32, 48 and 64 companies. Discovering four companies from 500 synthetic markets took 76.0 µs at the 95th percentile. These tests use simulated market lookups and exclude rendering.
+- In three 90-day trials with 48 companies, the 95th percentile of the busiest daily campaign-thread call was 50.5, 47.5 and 57.2 µs with the worker, and 65.4, 60.7 and 81.3 µs in synchronous mode. Both modes produced identical credits and books at 8, 32, 48 and 64 companies. Discovering four companies from 500 synthetic markets took 100.0 µs at the 95th percentile. These tests use simulated market lookups and exclude rendering.
+- The review regressions cover failed notifications in both execution modes, private charters before and after an IPO, searches by display name and ID, and daily change and volatility rankings in both directions. Same-date callbacks replace a pass before any reads, partway through it or after completion. Each company gets a turn during repeated interruptions, with at most eight market reads per frame.
+- A separate stress run reconciled fleet cash, unsettled change, escrow and portfolio returns on each of 3,652 days with 74 companies, 26,215 trades, 90 subscriptions and 36 save and reload cycles. A 32-company timing test with ten scheduled updates in January produced complete statements with four, 32 or 120 frames per update. At one frame per update all 32 statements were partial. The exchange cannot reconstruct unobserved production after the next economy update.
 
 ## Upgrade checks
+
+The 1.1.2 and initial 1.2.0 JARs each wrote two EVE test saves. The first followed a single monthly dividend on ten shares. The second followed three payments and a full sale, with 23.74 cr recorded and a stranded fraction of 0.9999999999998863 cents. Both schema 6 and 7 upgraded to schema 8, kept cost and quote intact, and delivered 23.75 cr in total after three payments. Reloading the upgraded sale applied no second correction.
+
+### Earlier checks on the initial 1.2.0 build
 
 A separate test created a 152-day book with the 1.1.2 JAR and loaded it with 1.2.0. It kept 1,000 APC shares, 100,751.25 cr of cost, 2,800.78 cr of dividends, the wallet and price history. The open quarter supplied two months of annual data. The upgraded book settled the next day and survived another save and load.
 
 The older 1.1.0 missing-month fixture still reported 1.6 million cr for May and June. A 40-company 1.1.1 campaign extract retained all holdings, costs, dividends and closing prices after migration. This check used the saved exchange XML with game aliases expanded. New index and portfolio histories started empty.
 
-## Live campaign
+## Live campaign on the initial 1.2.0 build
 
 The three frame comparisons used the same copied campaign, 326 enabled mods before adding test components, Java 28-beta with Mikohime and a 1280 × 720 window. These measurements preceded the final sidebar navigation and statement wording adjustments. The sampler skipped the first 150 unpaused intervals and recorded five blocks of 600 frames each. Each cell is the median across the five block percentiles in milliseconds. Smaller values mean shorter intervals.
 
@@ -34,7 +40,7 @@ In the modded 1.2.0 campaign, the chart crosshair displayed a historical close, 
 
 With only Sector Exchange enabled, the game loaded a separate 40-company 1.1.1 test campaign. After two days, the 90-close view showed all 71 available KZM prices and the current cycle included the one recorded month. A quicksave kept 110 KZM shares and 100 MAF shares at a combined cost of 23,531.73 cr. The saved schema 7 book included two portfolio points, ten index series and the watched KZM position.
 
-A fresh game process running the final package reloaded that save. The watchlist, both positions, 241.91 cr in dividends and the two-point return chart matched. Opening a company kept the filtered holdings in descending order in the sidebar. Capital projects still displayed the full roster.
+A fresh game process running the schema 7 build reloaded that save. The watchlist, both positions, 241.91 cr in dividends and the two-point return chart matched. Opening a company kept the filtered holdings in descending order in the sidebar. Capital projects still displayed the full roster.
 
 # Sector Exchange 1.1.2 verification archive
 
