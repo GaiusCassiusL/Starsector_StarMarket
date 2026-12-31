@@ -2,6 +2,8 @@
 
 ## 1.2.0
 
+- Preserve the current day's market readings and the priority of unread companies across reloads. A change in live availability can affect new orders without changing an earlier subscription outcome or dividend.
+- Keep other colonies available when one colony cannot be checked. Cancel an unreadable charter preview before charging the player.
 - Inspect 7, 30 and 90 closing prices and hover to read a single point.
 - Compare the Sector composite and industry price indices. Browse the companies behind an industry.
 - Track daily holdings value and cumulative returns at bid.

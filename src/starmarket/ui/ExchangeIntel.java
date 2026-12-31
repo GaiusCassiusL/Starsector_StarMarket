@@ -373,7 +373,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         }
         v.field("Daily trading limit",c.spec.liquidity+" shares");
         v.field("Reserve cushion",signed(c.cash-c.reserve),change(c.cash-c.reserve));
-        Signal s=b.observations==null ? null : b.observations.get(c.spec.id);
+        Signal s=b.currentSignal(c.spec.id);
         if (c.suspended()) v.t.addPara(c.suspension,change(-1),4);
         else if (s!=null) {
             if (s.disrupted) v.t.addPara("Production interrupted",change(-1),4);
@@ -450,7 +450,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         v.line(c.spec.description);
         v.t.addPara(c.reason,Misc.getBasePlayerColor(),5);
         Book b=run.book();
-        Signal s=b.observations==null ? null:b.observations.get(c.spec.id);
+        Signal s=b.currentSignal(c.spec.id);
         if (s!=null && !s.missing) {
             v.line(s.location+"   /   Stability "+Math.round(s.stability)+"   /   Access "+percent(s.access*100));
             v.line(c.spec.commodity.replace('_',' ')+" availability "+s.supply+"   /   Deficit "+s.deficit+
@@ -574,14 +574,31 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         v.title("Colony charters");
         v.line("Invest 700,000 cr for 7,000 founder shares. A local freight business uses the colony's port and its own accounts. It does not withdraw colony income.");
         v.line("5,100 founder shares stay locked. After one day, open the company to offer 3,000 new shares to the public.");
-        boolean any=false;
-        for (MarketAPI m : Global.getSector().getEconomy().getMarketsCopy()) if (eligibleColony(m)) {
-            any=true;
-            String id = "charter_"+m.getId();
-            if (b.stocks.containsKey(id)) v.button(b.stocks.get(id).spec.name,"pick:"+id);
-            else v.button("Incorporate at "+Campaign.marketName(m),"found:"+m.getId());
+        List<MarketAPI> markets;
+        try { markets=Global.getSector().getEconomy().getMarketsCopy(); }
+        catch (RuntimeException | LinkageError unavailable) {
+            v.line("Colony list unavailable. Refresh to try again.");
+            v.button("Refresh","refresh");
+            return;
         }
-        if (!any) v.line("Found or acquire a colony to register a company.");
+        boolean any=false, unavailable=false;
+        for (MarketAPI m : markets) {
+            Colony colony;
+            try { colony=eligibleColony(m); }
+            catch (RuntimeException | LinkageError failure) {
+                unavailable=true;
+                continue;
+            }
+            if (colony==null) continue;
+            any=true;
+            String id = "charter_"+colony.id();
+            if (b.stocks.containsKey(id)) v.button(b.stocks.get(id).spec.name,"pick:"+id);
+            else v.button("Incorporate at "+colony.name(),"found:"+colony.id());
+        }
+        if (unavailable) {
+            v.line("Some markets could not be checked. Refresh to try again.");
+            v.button("Refresh","refresh");
+        } else if (!any) v.line("Found or acquire a colony to register a company.");
     }
     private void confirm(View v,Campaign run,Company c) {
         v.title("Review order");
@@ -601,7 +618,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             v.line("Place "+money(c.offer.price*n)+" cr in escrow for "+n+" new "+c.spec.ticker+" shares. Settlement on "+date(c.offer.deadline)+".");
             v.field("New stake if funded",percent(100d*(c.held+c.offer.subscribed+n)/(c.shares+c.offer.quantity)));
         } else if (proposed.startsWith("found:")) {
-            v.line("Commit 700,000 cr to the treasury of a new freight charter at "+Campaign.marketName(market(proposed))+"?");
+            v.line("Commit 700,000 cr to the treasury of a new freight charter at "+market(proposed).name()+"?");
         } else if (proposed.startsWith("vote:")) {
             int motion = number(proposed);
             v.line(c.spec.ticker+" board motion for "+POLICIES[motion]+" at month end.");
@@ -618,15 +635,23 @@ public final class ExchangeIntel extends BaseIntelPlugin {
     }
 
     private static int number(String action) { return Integer.parseInt(action.substring(action.indexOf(':')+1)); }
-    private static boolean eligibleColony(MarketAPI m) {
-        return m!=null && m.isPlayerOwned() && m.isInEconomy() && !m.isHidden() &&
-                m.getId()!=null && !m.getId().isBlank();
+    // Read a fresh snapshot for each screen and again on confirmation.
+    private record Colony(String id,String name,String faction,int size) {}
+    private static Colony eligibleColony(MarketAPI m) {
+        if (m==null || !m.isPlayerOwned() || !m.isInEconomy() || m.isHidden()) return null;
+        String id=m.getId();
+        if (id==null || id.isBlank()) return null;
+        return new Colony(id,Campaign.marketName(m),m.getFactionId(),m.getSize());
     }
-    private static MarketAPI market(String action) {
+    private static Colony market(String action) {
         String id=action.substring(6);
-        MarketAPI m=Global.getSector().getEconomy().getMarket(id);
-        require(eligibleColony(m) && id.equals(m.getId()),"Colony no longer eligible.");
-        return m;
+        Colony colony;
+        try { colony=eligibleColony(Global.getSector().getEconomy().getMarket(id)); }
+        catch (RuntimeException | LinkageError unavailable) {
+            throw new IllegalArgumentException("Colony unavailable. No charter funds were spent.",unavailable);
+        }
+        require(colony!=null && id.equals(colony.id()),"Colony no longer eligible.");
+        return colony;
     }
     private void execute(Campaign run) {
         String cmd = proposed;
@@ -637,8 +662,8 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             else if (cmd.startsWith("reserve:")) subscribe(draft,c,number(cmd),run.fleet());
             else if (cmd.startsWith("vote:")) vote(draft,c,number(cmd));
             else if (cmd.startsWith("found:")) {
-                MarketAPI m=market(cmd);
-                charter(draft,m.getId(),Campaign.marketName(m),m.getFactionId(),m.getSize(),run.fleet());
+                Colony colony=market(cmd);
+                charter(draft,colony.id(),colony.name(),colony.faction(),colony.size(),run.fleet());
             } else if (cmd.equals("ipo")) Simulation.openOffer(draft,c,true);
         });
         message = "Confirmed. See account activity and the sector wire.";

@@ -117,6 +117,8 @@ Only one motion can be pending per company. You must still qualify when the meet
 
 When you confirm incorporation, the exchange rechecks colony ownership and availability and reads the company's operating data. If the colony is no longer eligible or required data is missing, the order is cancelled without charging you.
 
+If a colony cannot be checked, you can still select other available colonies. Use Refresh to retry. If the colony becomes unavailable while reviewing the order, start a new order after it recovers.
+
 The order ticket appears after a successful offering. Board actions remain available while the company is private. At flotation, the chart and volatility calculations start with the first public close. Older saves lack the IPO date, so the upgrade uses completed construction days to identify confirmed public prices. If construction paused, the public chart may initially show fewer closes.
 
 ## Performance and settings
@@ -138,6 +140,8 @@ Edit `data/config/starmarket/settings.json` with the game closed. Restart to app
 Live market observations, money transfers, saves and UI stay on the campaign thread. The worker uses copied state and plain values. The operating system chooses its CPU core. Regular economy refreshes read up to eight stocks per frame with a soft 0.25 ms budget, even across date changes. A close waits for any market observations it needs. Loading takes an initial sample and saving finishes outstanding updates before serialization. Discovery stops requesting market lists when disabled or at capacity. Handing off a small calculation can take longer than running it directly. Set `background` to `false` to compare performance on your system.
 
 If a newer economy update arrives before the last refresh finishes, the exchange uses only readings captured for the earlier dates. Unread companies get priority on the next pass. Repeated updates on the same date keep that priority. Companies keep their previous price and accrue no sales or expenses for unobserved days. Month-end still settles earlier earnings and adjusts prices for dividends. Offers that expire without a confirmed operating result refund subscriptions.
+
+Reloading preserves both the unfinished day's readings and the order in which companies will be checked next. The exchange checks live availability immediately for trading and Intel. The next economy update settles the previous interval using the saved readings, even if a market has disappeared or recovered since the last update.
 
 Orders are held during a refresh or pending close. Market reads can finish while Intel is paused. Use Refresh to see the result. If a close still needs to settle, advance time briefly. Confirmation rechecks that the company is available before moving credits. A worker failure triggers a synchronous retry. If repeated calculation fails, trading stops to protect the ledger. Check the game log for StarMarket messages.
 

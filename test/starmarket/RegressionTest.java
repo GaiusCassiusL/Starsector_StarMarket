@@ -187,6 +187,88 @@ final class RegressionTest extends Campaign.Host {
                     "overlapping passes cannot starve the end of the roster");
         } finally { run.dispose(); }
     }
+    private String offerAcrossReload(boolean worker,boolean savedMissing,boolean restore) throws Exception {
+        Config cfg=load();
+        cfg.rules.background=worker;
+        Book b=start();
+        b.stocks.keySet().retainAll(Set.of("apc"));
+        today=b.day;
+        Campaign run=new Campaign(cfg,b,this);
+        try {
+            Company apc=b.stocks.get("apc");
+            var ticket=Exchange.quote(apc,cfg.rules,true,100);
+            long available=run.fleet();
+            run.command(b.revision,draft->Exchange.trade(draft,draft.stocks.get("apc"),ticket,cfg.rules,available));
+            today=apc.nextOffer;
+            settle(run);
+            Offer offer=run.book().stocks.get("apc").offer;
+            check(offer!=null && offer.entitlement==10,"APC rights available");
+            long funds=run.fleet();
+            run.command(run.book().revision,draft->Exchange.subscribe(draft,draft.stocks.get("apc"),10,funds));
+            today=offer.deadline-1;
+            settle(run);
+            missing=savedMissing;
+            run.reportEconomyTick(1);
+            settle(run);
+            long escrow=run.book().stocks.get("apc").escrow();
+            long cash=run.fleet()+run.book().wallet;
+            missing=!savedMissing; // Live availability changes between ticks.
+            if (restore) run=reload(run,cfg);
+            run.command(run.book().revision,draft->Exchange.watch(draft,draft.stocks.get("apc")));
+            if (restore) {
+                check(run.book().stocks.get("apc").suspended()==missing,"publication keeps live trading status");
+                run=reload(run,cfg);
+                check(run.book().currentSignal("apc").missing==missing &&
+                        run.book().stocks.get("apc").suspended()==missing,"live availability after repeated load");
+            }
+            check(run.book().observations.get("apc").missing==savedMissing,"saved settlement signal preserved");
+            today++;
+            run.reportEconomyTick(2);
+            settle(run);
+            Company result=run.book().stocks.get("apc");
+            check(result.offer==null && result.held==(savedMissing ? 100 : 110) &&
+                    run.fleet()+run.book().wallet==cash+(savedMissing ? escrow : 0),"subscription issues or refunds once");
+            check(result.suspended()==missing && run.book().observations.get("apc").missing==missing,
+                    "next tick replaces the saved interval");
+            return serializer().toXML(run.book());
+        } finally { run.dispose(); }
+    }
+    private void priorityAcrossReload(boolean worker) throws Exception {
+        Config cfg=load();
+        cfg.rules.background=worker;
+        today=start().day+29;
+        Book b=new Book(4951,today);
+        StarMarketPlugin.registerListings(cfg,b);
+        for (Company c:b.stocks.values()) c.held=100;
+        List<String> order=new ArrayList<>(b.stocks.keySet());
+        Campaign run=new Campaign(cfg,b,this);
+        try {
+            int before=reads;
+            run.reportEconomyTick(0);
+            frame(run);
+            int first=reads-before;
+            today++;
+            run.reportEconomyTick(1);
+            settle(run);
+            Collections.rotate(order,-first);
+            check(first>0 && order.equals(new ArrayList<>(run.book().observations.keySet())),"unread companies first");
+            run=reload(run,cfg);
+            check(order.equals(new ArrayList<>(run.book().observations.keySet())),"reload retains sampling priority");
+            before=reads;
+            run.reportEconomyTick(2);
+            frame(run);
+            int second=reads-before;
+            today++;
+            run.reportEconomyMonthEnd();
+            settle(run);
+            // The soft time budget can shorten either pass. Every sampled company gets exactly one day.
+            int index=0;
+            for (Company c:run.book().stocks.values()) {
+                check(c.statementDays==(index<first+second ? 1 : 0),"distinct days across reload for "+c.spec.ticker);
+                index++;
+            }
+        } finally { run.dispose(); }
+    }
     private void trigger(boolean worker) throws Exception {
         Config cfg=load();
         cfg.rules.background=worker;
@@ -416,6 +498,12 @@ final class RegressionTest extends Campaign.Host {
         tickers();
         for (boolean worker : new boolean[]{false,true}) {
             new RegressionTest().trigger(worker);
+            new RegressionTest().priorityAcrossReload(worker);
+            for (boolean missing : new boolean[]{false,true}) {
+                String uninterrupted=new RegressionTest().offerAcrossReload(worker,missing,false);
+                String restored=new RegressionTest().offerAcrossReload(worker,missing,true);
+                check(uninterrupted.equals(restored),"market availability cannot change historical subscription results");
+            }
             // Single tick, then replacements before any reads, mid-pass and after completion.
             for (int frames:new int[]{-1,0,1,32}) new RegressionTest().repeatedOverlap(worker,frames);
             new RegressionTest().pausedOrder(worker);

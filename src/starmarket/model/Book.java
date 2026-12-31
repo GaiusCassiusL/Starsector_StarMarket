@@ -20,8 +20,15 @@ public final class Book {
     public ArrayList<String> alerts = new ArrayList<>();
     public long alertCount;
     public ArrayList<Interval> pending = new ArrayList<>();
-    // The observation in effect for the current, unfinished trading day survives a reload.
+    // The saved order also determines which issuers get priority on the next economy tick.
     public LinkedHashMap<String,Signal> observations;
+    // Until the next tick, live availability can differ from the unfinished day's inputs.
+    public transient LinkedHashMap<String,Signal> liveAtLoad;
+
+    public Signal currentSignal(String id) {
+        Signal live=liveAtLoad==null ? null : liveAtLoad.get(id);
+        return live!=null || observations==null ? live : observations.get(id);
+    }
 
     public static final class Spec implements Cloneable {
         public String id, ticker, name, description, market, faction, industry, commodity, project, rival;

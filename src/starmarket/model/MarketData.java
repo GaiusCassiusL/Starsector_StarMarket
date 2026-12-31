@@ -107,7 +107,7 @@ public final class MarketData {
     }
     private static boolean matches(Book b,Company c,String query) {
         Spec s=c.spec;
-        Signal live=b.observations==null ? null : b.observations.get(s.id);
+        Signal live=b.currentSignal(s.id);
         // Retain both the IDs and familiar names, even for a suspended or older listing.
         String faction=switch(s.faction) {
             case "persean" -> "Persean League";

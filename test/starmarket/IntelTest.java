@@ -58,7 +58,10 @@ final class IntelTest extends Campaign.Host {
         var market=api(MarketAPI.class,m->switch(m) {
             case "getId" -> failure.equals("replaced") ? "another_colony" : "haven";
             case "getName" -> name("market","Chicomoztoc");
-            case "isInEconomy" -> !failure.equals("removed");
+            case "isInEconomy" -> {
+                if (failure.equals("offline")) throw new IllegalStateException("Market data unavailable");
+                yield !failure.equals("removed");
+            }
             case "isPlayerOwned" -> !failure.equals("lost");
             case "isHidden" -> failure.equals("hidden");
             case "getSize" -> s.size;
@@ -73,9 +76,16 @@ final class IntelTest extends Campaign.Host {
             }
             default -> throw new AssertionError(m);
         });
+        var broken=api(MarketAPI.class,m->{ throw new IllegalStateException("Market data unavailable"); });
         var economy=api(EconomyAPI.class,m->switch(m) {
-            case "getMarketsCopy" -> List.of(market);
-            case "getMarket" -> failure.equals("deleted") ? null : market;
+            case "getMarketsCopy" -> {
+                if (failure.equals("list")) throw new IllegalStateException("Economy unavailable");
+                yield failure.equals("mixed") ? List.of(broken,market) : List.of(market);
+            }
+            case "getMarket" -> {
+                if (failure.equals("lookup")) throw new IllegalStateException("Market lookup failed");
+                yield failure.equals("deleted") ? null : market;
+            }
             default -> throw new AssertionError(m);
         });
         Global.setSector(api(SectorAPI.class,m->switch(m) {
@@ -123,7 +133,26 @@ final class IntelTest extends Campaign.Host {
         check(run.book()==initial && saves==written && run.fleet()+initial.wallet==balance,
                 "lost colony cannot receive charter funds");
         intel.buttonPressConfirmed("charters",ui);
-        for (String fault:List.of("removed","deleted","hidden","lost","replaced","no supplies","broken","market")) {
+        for (String fault:List.of("list","offline","mixed")) {
+            failure=fault;
+            buttons.clear();
+            intel.createLargeDescription(panel,400,800);
+            check(buttons.contains("refresh") && buttons.contains("found:haven")==fault.equals("mixed"),
+                    "unavailable market cannot block other colonies: "+fault);
+        }
+        for (String fault:List.of("offline","lookup")) {
+            failure="";
+            intel.buttonPressConfirmed("found:haven",ui);
+            failure=fault;
+            buttons.clear();
+            intel.createLargeDescription(panel,400,800);
+            check(!buttons.contains("confirm") && buttons.contains("refresh"),"preview cancelled on "+fault);
+            failure="";
+            intel.buttonPressConfirmed("confirm",ui);
+            check(run.book()==initial && saves==written && run.fleet()+initial.wallet==balance,
+                    "cancelled preview stays invalid after recovery");
+        }
+        for (String fault:List.of("removed","deleted","hidden","lost","replaced","no supplies","broken","offline","lookup","market")) {
             failure="market";
             buttons.clear();
             text.clear();

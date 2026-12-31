@@ -60,16 +60,26 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         sync = !rules.background;
         observed = book.pending.isEmpty() ? book.day : book.pending.get(book.pending.size()-1).through;
         LinkedHashMap<String,Signal> saved = book.observations;
-        refresh=new Sample(book,observed,book.stocks.keySet());
+        Set<String> order=book.stocks.keySet();
+        if (saved!=null) {
+            // An interrupted pass rotated unread companies to the front. Append new listings last.
+            order=new LinkedHashSet<>(saved.keySet());
+            order.retainAll(book.stocks.keySet());
+            order.addAll(book.stocks.keySet());
+        }
+        refresh=new Sample(book,observed,order);
         sample(Integer.MAX_VALUE);
         if (rules.diagnostics) Global.getLogger(getClass()).info("[StarMarket] Initial sample microseconds: " + maxSample/1000);
         maxSample = 0;
         if (saved != null) {
+            // Use the fresh sample for order eligibility and Intel only. Even a missing
+            // observation is a financial input, as it can determine a subscription refund.
+            book.liveAtLoad=observations;
+            book.observations=observations=new LinkedHashMap<>(book.liveAtLoad);
             for (var e : saved.entrySet()) {
-                Signal current = observations.get(e.getKey());
+                Signal current = book.liveAtLoad.get(e.getKey());
                 Signal prior=e.getValue();
-                if (current != null && !current.missing && !prior.missing) {
-                    // Keep the saved day's economics but use this installation's display names.
+                if (current!=null && prior!=null) {
                     prior.factionName=current.factionName;
                     prior.commodityName=current.commodityName;
                     observations.put(e.getKey(),prior);
@@ -279,6 +289,7 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         if (refresh.remaining.isEmpty()) {
             observations=refresh.next;
             book.observations=observations;
+            book.liveAtLoad=null;
             refresh=null;
             if (book.pending.isEmpty()) applySuspensions(book);
         }
@@ -286,7 +297,7 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
     }
     private static void applySuspensions(Book draft) {
         for (Company c : draft.stocks.values()) {
-            Signal live=draft.observations.get(c.spec.id);
+            Signal live=draft.currentSignal(c.spec.id);
             if (live==null) continue;
             if (live.missing) c.awaitingClose=true;
             c.suspension=live.missing ? "Missing market, commodity or definition" : "";
@@ -406,6 +417,7 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
     }
     private void publish(Book draft) {
         draft.observations = observations;
+        draft.liveAtLoad = book.liveAtLoad;
         if (draft.stocks.size()>book.stocks.size()) {
             draft.observations=new LinkedHashMap<>(observations);
             Map<String,MarketAPI> markets=new HashMap<>();
