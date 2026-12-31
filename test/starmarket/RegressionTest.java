@@ -6,6 +6,7 @@ import java.util.*;
 import starmarket.model.Book;
 import starmarket.model.Exchange;
 import starmarket.model.Simulation;
+import static starmarket.model.MarketData.*;
 import static starmarket.model.Book.*;
 import static starmarket.Tests.*;
 
@@ -210,6 +211,39 @@ final class RegressionTest extends Campaign.Host {
             check(alerts==1 && run.fleet()==45000000,"no repeated alerts or cash changes");
         } finally { run.dispose(); }
     }
+    private void resumeTrading(boolean worker,int daysHalted) throws Exception {
+        Config cfg=load();
+        cfg.rules.background=worker;
+        Book b=start();
+        today=b.day;
+        Campaign run=new Campaign(cfg,b,this);
+        try {
+            today+=5;
+            settle(run);
+            check(run.book().stocks.get("apc").hasMove(),"trading stock begins with a current change");
+            missing=true;
+            run.reportEconomyTick(0);
+            settle(run);
+            today+=daysHalted;
+            settle(run);
+            missing=false;
+            run.reportEconomyTick(1);
+            settle(run);
+            Company reopened=run.book().stocks.get("apc");
+            check(reopened.trading() && !reopened.hasMove(),"resumption alone cannot create a close");
+            run=reload(run,cfg);
+            Company restored=run.book().stocks.get("apc");
+            check(restored.trading() && !restored.hasMove(),"waiting for a fresh close survives reload");
+            for (Sort sort:List.of(Sort.MOVE,Sort.RISK)) for (boolean reverse:List.of(false,true)) {
+                List<Company> rows=screen(run.book(),"",Filter.ACTIVE,"",sort,reverse);
+                check(rows.get(rows.size()-1)==restored,"reopened stock stays unranked before settlement");
+            }
+            today++;
+            settle(run);
+            Company current=run.book().stocks.get("apc");
+            check(current.hasMove() && current.previous==restored.quote,"first live close restores movement");
+        } finally { run.dispose(); }
+    }
     private void pausedOrder(boolean worker) throws Exception {
         Config cfg=load();
         cfg.rules.background=worker;
@@ -383,6 +417,8 @@ final class RegressionTest extends Campaign.Host {
             // Single tick, then replacements before any reads, mid-pass and after completion.
             for (int frames:new int[]{-1,0,1,32}) new RegressionTest().repeatedOverlap(worker,frames);
             new RegressionTest().pausedOrder(worker);
+            new RegressionTest().resumeTrading(worker,0);
+            new RegressionTest().resumeTrading(worker,20);
             for (boolean partial : new boolean[]{false,true}) {
                 new RegressionTest().overlap(worker,false,partial);
                 new RegressionTest().overlap(worker,true,partial);

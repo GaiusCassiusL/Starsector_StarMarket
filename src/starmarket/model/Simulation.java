@@ -9,6 +9,7 @@ import static starmarket.model.Exchange.*;
 public final class Simulation {
     private Simulation() {}
     public static final int BATCH = 7;
+    static final int BUILD_DAYS = 90;
 
     public static void advance(Book b, Rules r, Map<String,Signal> inputs, long through) {
         while (b.day < through) {
@@ -26,6 +27,7 @@ public final class Simulation {
                     // Null is a gap in a superseded observation pass. Never backfill
                     // it from a future signal or invent revenue for the missing days.
                     c.suspension = "Market or listing unavailable";
+                    c.awaitingClose=true;
                     if (c.offer != null && b.day >= c.offer.deadline) refund(b,c);
                     // A halt blocks trades and new business, not an already earned dividend.
                     if (monthEnd) settleMonth(b,c,closing.lengthOfMonth());
@@ -103,6 +105,7 @@ public final class Simulation {
         if (monthEnd) settleMonth(b,c,length);
         projects(b,c,s,output);
         c.recordClose();
+        c.awaitingClose=false;
     }
 
     private static void closeQuarter(Book b, Company c) {
@@ -234,8 +237,11 @@ public final class Simulation {
         c.shares += o.quantity;
         // All proceeds are restricted construction capital. They never count as operating income.
         c.projectBudget = total;
-        c.buildDays = 90;
-        if (o.ipo) c.publicIssue = true;
+        c.buildDays = BUILD_DAYS;
+        if (o.ipo) {
+            c.publicIssue=true;
+            c.previous=c.quote;
+        }
         if (o.subscribed > 0) b.entry(c.spec.ticker + "   Issued " + o.subscribed + " shares for " + money(c.escrow()));
         b.dispatch(c,"Raised " + money(total) + " for " + c.spec.project);
         c.offer = null;

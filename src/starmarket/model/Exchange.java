@@ -40,6 +40,7 @@ public final class Exchange {
     public record Ticket(boolean buy, int quantity, long unit, long fee, long transfer, long costOut) {}
     public static Ticket quote(Company c, Rules rules, boolean buy, int n) {
         require(!c.suspended(), "Trading suspended.");
+        require(c.trading(), "Trading opens after a successful public offering.");
         require(n > 0 && n <= c.volume(), "Quantity exceeds remaining daily volume.");
         require(buy ? n <= c.publicSupply() : n <= c.saleLimit(),
                 buy ? "Insufficient public float." : "Not enough unlocked shares.");

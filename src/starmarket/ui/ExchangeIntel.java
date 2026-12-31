@@ -57,7 +57,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
     private static String move(Company c) {
         if (c.suspended()) return "HALT";
         if (!c.trading()) return "Private";
-        if (c.count<2) return "--";
+        if (!c.hasMove()) return "--";
         double d = 100d*(c.quote-c.previous)/c.previous;
         return (d>0?"+":"") + percent(d);
     }
@@ -323,7 +323,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         if (!b.indices.containsKey(indexKey)) indexKey=MarketData.SECTOR;
         Series selectedIndex=b.indices.get(indexKey);
         if (selectedIndex!=null) {
-            v.heading(MarketData.label(indexKey)+"   /   "+selectedIndex.members+" active");
+            v.heading(MarketData.label(indexKey)+"   /   "+selectedIndex.members+" at last close");
             chart(v,selectedIndex.count,selectedIndex::at,"pts");
             if (!indexKey.isEmpty()) v.button("Browse these companies","browseIndex");
         }
@@ -353,7 +353,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
     private void research(View v,Company c,Book b) {
         v.title(c.spec.ticker+"   /   "+c.spec.name);
         v.pair("Company","company",c.watched?"Unwatch":"Watch","watchToggle");
-        chart(v,c.count,c::close,"cr");
+        chart(v,c.historyCount(),c::close,"cr");
         v.heading("Closing price alerts");
         v.line("Enter a target in credits. Upper and lower alerts are independent. Active targets stay on the watchlist.");
         targetBox=v.t.addTextField(v.w,5);
@@ -457,6 +457,10 @@ public final class ExchangeIntel extends BaseIntelPlugin {
                     (s.disrupted ? "   /   Disrupted" : ""));
         }
         if (c.suspended()) v.t.addPara(c.suspension,change(-1),6);
+        else if (!c.trading()) {
+            v.heading("Private charter");
+            v.line("Your founder shares are locked until the public offering succeeds. See Investment project for details.");
+        }
         else {
             v.heading("Order ticket");
             v.field("Fleet credits",money(run.fleet()));
@@ -473,7 +477,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             v.line("Review before settlement. Brokerage " + percent(r.fee/100d) + " per side.");
         }
         v.heading("Price history");
-        chart(v,c.count,c::close,"cr");
+        chart(v,c.historyCount(),c::close,"cr");
         if (c.held>0 || c.dividends>0 || c.realized!=0) {
             v.heading("Your investment");
             if (c.held>0) v.field("Average cost",money(Math.round((double)c.cost/c.held)));

@@ -460,6 +460,7 @@ public class Tests {
         RegressionTest.verify();
         MarketDataTest.verify();
         starmarket.ui.HistoryTest.verify();
+        IntelTest.verify();
         System.out.println("PASS Java "+System.getProperty("java.version")+" / "+checks+" checks");
     }
 }

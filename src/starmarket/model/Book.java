@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 
 /** The only durable financial state. Money is in hundredths of a credit. */
 public final class Book {
-    public static final int SCHEMA = 8;
+    public static final int SCHEMA = 9;
     public int schema = SCHEMA;
     public long seed, day, revision, wallet;
     // Until the player makes an explicit choice the configuration supplies the default.
@@ -64,6 +64,7 @@ public final class Book {
     public static final class Series {
         public long[] points = new long[90];
         public int count, cursor, members;
+        transient int contributors;
         transient double returns;
         public long at(int ago) {
             if (ago<0 || ago>=count) throw new IndexOutOfBoundsException();
@@ -105,6 +106,8 @@ public final class Book {
         public int buildDays;
         public long projectBudget;
         public boolean publicIssue;
+        public int publicCloses;
+        public boolean awaitingClose;
         public Company copy() {
             try {
                 Company c = (Company) super.clone();
@@ -138,7 +141,10 @@ public final class Book {
         public double stake() { return 100d * held / shares; }
         public boolean suspended() { return !suspension.isEmpty(); }
         public boolean trading() { return !suspended() && (!spec.founder || publicIssue); }
-        public boolean hasMove() { return trading() && count>=2; }
+        // The private valuation history is useful to the founder, but cannot
+        // supply a comparison price for the first day of public trading.
+        public int historyCount() { return publicIssue ? publicCloses : count; }
+        public boolean hasMove() { return trading() && !awaitingClose && historyCount()>=2; }
         public long escrow() { return offer == null ? 0 : offer.price * offer.subscribed; }
         public long profit() { return revenue - expenses; }
         // Keep fractions of one cent exact across rights issues. At most three
@@ -159,6 +165,7 @@ public final class Book {
             closes[cursor] = quote;
             cursor = (cursor + 1) % closes.length;
             count = Math.min(count + 1, closes.length);
+            if (publicIssue) publicCloses=Math.min(publicCloses+1,count);
         }
         public long close(int ago) { return closes[Math.floorMod(cursor - 1 - ago, closes.length)]; }
     }
@@ -308,6 +315,17 @@ public final class Book {
                 }
             }
             schema=8;
+        }
+        if (schema==8) {
+            for (Company c:stocks.values()) {
+                c.awaitingClose=c.suspended();
+                if (!c.publicIssue) continue;
+                // Older saves lack an IPO date. Each completed construction day
+                // guarantees another public close, even if building was paused.
+                c.publicCloses=Math.min(c.count,1+Simulation.BUILD_DAYS-c.buildDays);
+                if (c.publicCloses<=1) c.previous=c.quote;
+            }
+            schema=9;
         }
     }
     public static String date(long day) {

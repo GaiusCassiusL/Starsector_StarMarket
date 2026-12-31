@@ -8,6 +8,7 @@ import com.fs.starfarer.api.util.MutableValue;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import starmarket.model.*;
 import static starmarket.model.Book.*;
 import static starmarket.model.Exchange.*;
@@ -179,6 +180,16 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         void notifyAlert(String message) {
             Global.getSector().getCampaignUI().addMessage("Price alert: "+message);
         }
+        // Optional display text must never make a valid economic input unavailable.
+        static String displayName(String id,Supplier<String> lookup) {
+            try {
+                String name=lookup.get();
+                if (name!=null && !name.isBlank()) return name;
+            } catch (RuntimeException | LinkageError unavailable) {
+                // A mod's display name may be unavailable even when its data is valid.
+            }
+            return id.replace('_',' ');
+        }
         private static Industry industry(MarketAPI m,String id) {
             Industry i = m.getIndustry(id);
             if (i == null && id.equals("spaceport")) i = m.getIndustry("megaport");
@@ -211,9 +222,9 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
                 s.missing = true;
                 return s;
             }
-            s.location = m.getName();
-            s.factionName=faction.getDisplayName();
-            s.commodityName=commodity.getName();
+            s.location=displayName(d.market,m::getName);
+            s.factionName=displayName(d.faction,faction::getDisplayName);
+            s.commodityName=displayName(d.commodity,commodity::getName);
             s.size = m.getSize();
             s.stability = m.getStabilityValue();
             s.access = m.getAccessibilityMod().computeEffective(0);
@@ -272,7 +283,9 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
     private static void applySuspensions(Book draft) {
         for (Company c : draft.stocks.values()) {
             Signal live=draft.observations.get(c.spec.id);
-            if (live!=null) c.suspension=live.missing ? "Missing market, commodity or definition" : "";
+            if (live==null) continue;
+            if (live.missing) c.awaitingClose=true;
+            c.suspension=live.missing ? "Missing market, commodity or definition" : "";
         }
     }
     private void queueThrough(long through, LinkedHashMap<String,Signal> inputs) {

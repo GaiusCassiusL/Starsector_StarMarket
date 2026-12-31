@@ -50,6 +50,7 @@ final class MarketDataTest {
         Company c=b.stocks.get("charter_haven");
         Rules r=config.rules;
         var inputs=signals(b);
+        inputs.get(c.spec.id).disrupted=true;
         Simulation.advance(b,r,inputs,b.day+1);
         Simulation.openOffer(b,c,true);
         Simulation.advance(b,r,inputs,c.offer.deadline-1);
@@ -62,11 +63,46 @@ final class MarketDataTest {
         check(!screen(b,"CH1",Filter.ACTIVE,"spaceport",Sort.SYMBOL,false).contains(c)
                 && screen(b,"CH1",Filter.OWNED,"",Sort.SYMBOL,false).contains(c)
                 && b.holdings.at(0)==c.held*bid(c,r),"private company remains in portfolio only");
+        rejects(()->quote(c,r,true,1));
+        rejects(()->quote(c,r,false,1));
+        long privateMark=c.quote;
+        inputs.get(c.spec.id).disrupted=false;
         Simulation.advance(b,r,inputs,b.day+1);
+        Simulation.advance(control,r,inputs,b.day);
         check(c.publicIssue && b.indices.get(SECTOR).members==b.stocks.size() &&
                 b.indices.get("spaceport").members==control.indices.get("spaceport").members+1 &&
                 screen(b,"CH1",Filter.ACTIVE,"spaceport",Sort.SYMBOL,false).contains(c),
                 "funded charter joins public indices and trading filter");
+        check(c.quote!=privateMark && c.previous==c.quote && !c.hasMove() && c.historyCount()==1 &&
+                risk(c).changes()==0,"IPO establishes a new public baseline");
+        check(quote(c,r,true,1).quantity()==1 && quote(c,r,false,1).quantity()==1,"trading opens at flotation");
+        for (String key:List.of(SECTOR,"spaceport"))
+            check(b.indices.get(key).at(0)==control.indices.get(key).at(0),"IPO cannot move or dilute "+key);
+        for (Sort sort:List.of(Sort.MOVE,Sort.RISK)) for (boolean reverse:List.of(false,true))
+            check(screen(b,"",Filter.ALL,"",sort,reverse).get(b.stocks.size()-1)==c,
+                    "first public close stays unranked");
+        Book legacy=b.snapshot();
+        legacy.schema=8;
+        Company old=legacy.stocks.get(c.spec.id);
+        old.publicCloses=0;
+        old.previous=privateMark;
+        legacy.migrate();
+        check(old.historyCount()==1 && !old.hasMove() && old.previous==c.quote && old.held==c.held,
+                "legacy charter uses only verified public prices");
+        var xml=serializer();
+        Book saved=(Book)xml.fromXML(xml.toXML(b));
+        saved.migrate();
+        Company listed=saved.stocks.get(c.spec.id);
+        check(!listed.hasMove() && listed.historyCount()==1,"public baseline persists on reload");
+        long prior=saved.indices.get("spaceport").at(0);
+        Simulation.advance(saved,r,inputs,saved.day+1);
+        double change=saved.stocks.values().stream().filter(x->industry(x).equals("spaceport"))
+                .mapToDouble(x->(x.quote-x.previous)/(double)x.previous).average().orElseThrow();
+        check(listed.hasMove() && listed.previous==c.quote && risk(listed).changes()==1 &&
+                saved.indices.get("spaceport").at(0)==Math.round(prior*(1+change)),
+                "second public close contributes its actual return");
+        Simulation.advance(saved,r,inputs,saved.day+1);
+        check(risk(listed).changes()==2 && listed.historyCount()==3,"three public closes establish volatility");
     }
     private static void searchAndRank() {
         Book b=start();

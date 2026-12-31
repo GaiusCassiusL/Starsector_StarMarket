@@ -10,7 +10,9 @@
 - Read company news, previous and current cycle statements, volatility, peak-to-trough declines and operating warnings.
 - Keep the exchange running if an alert or payment message fails to display. Repeated updates on one date preserve the refresh order.
 - Exclude private charters from public indices until a successful IPO. Search by faction and commodity display names. Put unavailable daily changes and volatility estimates last in either sort direction.
-- Upgrade existing books to schema 8. Carry fractional dividends exactly across share issues and correct cents left unpaid by earlier rounding. Preserve holdings and price histories. When upgrading from 1.1.x, new research histories start at upgrade and annual accounting retains the open quarter's recorded statements.
+- Start a charter's public chart and rankings at flotation. Hide its order ticket until the IPO succeeds. Wait for a fresh close before ranking a stock after a suspension.
+- Use fallback labels when a display name fails to load so that trading, earnings and dividends continue.
+- Upgrade existing books to schema 9. Carry fractional dividends exactly across share issues and correct cents left unpaid by earlier rounding. Preserve holdings and price histories. When upgrading from 1.1.x, new research histories start at upgrade and annual accounting retains the open quarter's recorded statements.
 
 ## 1.1.2
 

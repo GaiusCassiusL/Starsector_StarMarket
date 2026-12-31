@@ -28,25 +28,30 @@ public final class MarketData {
     static void begin(Book b) {
         for (Series s:b.indices.values()) {
             s.members=0;
+            s.contributors=0;
             s.returns=0;
         }
     }
-    private static void add(Book b,String key,double change) {
+    private static void add(Book b,String key,Company c,long before) {
         Series s=b.indices.get(key);
         if (s==null) {
             s=new Series();
             s.record(100000);
             b.indices.put(key,s);
         }
-        s.returns+=change;
         s.members++;
+        // Count an IPO as a member immediately. A fabricated zero return
+        // would dilute the other members' moves on its first public close.
+        if (c.hasMove()) {
+            s.returns+=(c.quote-before)/(double)before;
+            s.contributors++;
+        }
     }
     static void observe(Book b,Company c,long before) {
         if (c.suspended()) return;
         if (c.trading()) {
-            double change=(c.quote-before)/(double)before;
-            add(b,SECTOR,change);
-            add(b,industry(c),change);
+            add(b,SECTOR,c,before);
+            add(b,industry(c),c,before);
         }
         if (c.alertAbove>0 && c.quote>=c.alertAbove) {
             b.alert(c,"Closed at "+money(c.quote)+" cr, reaching the upper target of "+money(c.alertAbove)+".");
@@ -59,7 +64,7 @@ public final class MarketData {
     }
     static void finish(Book b,Rules r) {
         for (Series s:b.indices.values()) {
-            double factor=s.members==0 ? 1 : 1+s.returns/s.members;
+            double factor=s.contributors==0 ? 1 : 1+s.returns/s.contributors;
             s.record(Math.max(1,Math.round(s.at(0)*factor)));
         }
         long value=0,result=0;
@@ -73,7 +78,7 @@ public final class MarketData {
 
     public record Risk(int changes, double volatility, double drawdown) {}
     public static Risk risk(Company c) {
-        int n=Math.min(c.count-1,30);
+        int n=Math.min(c.historyCount()-1,30);
         if (n<=0) return new Risk(0,0,0);
         double sum=0, squares=0, drop=0, peak=c.close(n);
         for (int i=n-1;i>=0;i--) {
@@ -120,7 +125,7 @@ public final class MarketData {
         Map<Company,Double> values=new HashMap<>();
         for (Company c:rows) {
             if (sort==Sort.MOVE && c.hasMove()) values.put(c,c.quote/(double)c.previous);
-            if (sort==Sort.RISK && c.trading() && c.count>=3) values.put(c,risk(c).volatility());
+            if (sort==Sort.RISK && c.hasMove() && c.historyCount()>=3) values.put(c,risk(c).volatility());
         }
         // Companies without a comparable value follow the ranked rows in both directions.
         Comparator<Double> order=descending ? Comparator.reverseOrder() : Comparator.naturalOrder();
