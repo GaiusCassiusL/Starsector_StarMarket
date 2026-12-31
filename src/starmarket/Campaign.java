@@ -86,6 +86,9 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         CampaignClockAPI clock = Global.getSector().getClock();
         return LocalDate.of(clock.getCycle(),clock.getMonth(),clock.getDay()).toEpochDay();
     }
+    public static String marketName(MarketAPI market) {
+        return Host.displayName(market.getId(),market::getName);
+    }
     public Book book() { return book; }
     public int listingLimit() { return config.maxDynamicCompanies; }
     public int localCount() { return locals; }
@@ -259,7 +262,8 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
             s.missing = true;
             if (warned.add("read:"+spec.id)) Global.getLogger(getClass()).warn("StarMarket " + spec.id,ex);
         }
-        if (s.missing && warned.add(spec.id)) Global.getLogger(getClass()).warn("StarMarket suspended " + spec.id);
+        if (s.missing && book.stocks.containsKey(spec.id) && warned.add(spec.id))
+            Global.getLogger(getClass()).warn("StarMarket suspended " + spec.id);
         return s;
     }
 
@@ -406,8 +410,13 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
             draft.observations=new LinkedHashMap<>(observations);
             Map<String,MarketAPI> markets=new HashMap<>();
             for (Company c : draft.stocks.values()) {
-                if (!observations.containsKey(c.spec.id))
-                    draft.observations.put(c.spec.id,read(c.spec,markets));
+                if (observations.containsKey(c.spec.id)) continue;
+                Signal initial=read(c.spec,markets);
+                // A new charter has no previous position to recheck in command().
+                // Validate its first observation before any credits or state are committed.
+                if (c.spec.founder)
+                    require(!initial.missing && !initial.lost,"Colony unavailable. No charter funds were spent.");
+                draft.observations.put(c.spec.id,initial);
             }
         }
         if (draft.pending.isEmpty()) applySuspensions(draft);

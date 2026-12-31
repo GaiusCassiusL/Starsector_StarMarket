@@ -63,7 +63,12 @@ final class LocalListingsTest extends Campaign.Host {
         var commodity=api(CommodityOnMarketAPI.class,method->null);
         return api(MarketAPI.class,method->switch (method) {
             case "getId" -> id;
-            case "getName" -> "Agate "+id;
+            case "getName" -> switch(id) {
+                case "name_null" -> null;
+                case "name_blank" -> "   ";
+                case "name_error" -> throw new IllegalStateException("No label");
+                default -> "Agate "+id;
+            };
             case "getFactionId" -> "independent";
             case "isInEconomy" -> { inspections++; yield !id.equals("removed"); }
             case "isHidden" -> id.equals("hidden");
@@ -114,6 +119,20 @@ final class LocalListingsTest extends Campaign.Host {
         b.day+=30;
         check(LocalListings.discover(b,3,this)==0 && lookups==2,"no market enumeration at cap");
         check(b.stocks.values().stream().anyMatch(c->"zz_beyond_budget".equals(c.spec.market)),"next page reached");
+    }
+
+    private void missingNames() {
+        Book b=start();
+        Industry mine=industry("mining",false,output("ore",5));
+        for (String id:List.of("name_null","name_blank","name_error")) sector.add(market(id,mine));
+        check(LocalListings.discover(b,16,this)==3 && failures==0,"optional labels cannot block admission");
+        var locals=b.stocks.values().stream().filter(c->c.spec.generated).toList();
+        for (Company c:locals) {
+            String name=c.spec.market.replace('_',' ');
+            check(c.spec.name.startsWith(name+" ") && c.spec.description.contains(name) &&
+                    c.spec.ticker.startsWith("NA"),"use market ID consistently for local company");
+        }
+        check(locals.stream().map(c->c.spec.ticker).distinct().count()==3,"fallback tickers remain unique");
     }
 
     private void settle(Campaign c) throws Exception {
@@ -307,6 +326,7 @@ final class LocalListingsTest extends Campaign.Host {
         settings();
         upgrade();
         new LocalListingsTest().filters();
+        new LocalListingsTest().missingNames();
         for (boolean jump:new boolean[]{false,true}) {
             String reference=new LocalListingsTest().admissions(false,false,jump);
             check(reference.equals(new LocalListingsTest().admissions(false,true,jump)),"market order independent");

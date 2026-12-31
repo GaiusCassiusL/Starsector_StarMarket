@@ -260,7 +260,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         pageButtons(v);
         if (v.w >= 605) {
             v.t.beginTable(getFactionForUIColors(),31f,"Stock",68f,"Company",v.w*.36f,
-                    "Close",78f,"Day",77f,"Operating outlook",v.w*.64f-223f);
+                    "Price",78f,"Day",77f,"Operating outlook",v.w*.64f-223f);
             v.t.makeTableItemsClickable();
             for (Company c : visible()) {
                 v.t.addRow(Misc.getHighlightColor(),c.spec.ticker,Alignment.LMID,Misc.getTextColor(),c.spec.name,
@@ -343,7 +343,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             if (!c.watched && c.alertAbove==0 && c.alertBelow==0) continue;
             empty=false;
             v.button(c.spec.ticker+"   "+c.spec.name,"pick:"+c.spec.id);
-            v.field("Close",money(c.quote)+"   "+move(c),moveColor(c));
+            v.field(c.awaitingClose ? "Marked price" : "Close",money(c.quote)+"   "+move(c),moveColor(c));
             if (c.alertAbove>0) v.line("Upper target   "+money(c.alertAbove));
             if (c.alertBelow>0) v.line("Lower target   "+money(c.alertBelow));
         }
@@ -421,7 +421,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         v.line(plotHoldings ? "Daily value of shares at bid. Purchases and sales change this line." :
                 "Daily realized and open gains plus dividends, in credits. Cash contributions are excluded.");
         chart(v,series.count,series::at,"cr");
-        v.line("Suspended positions use the last bid. Marks exclude exit fees. Unsettled change counts toward your next order.");
+        v.line("Suspended positions use the last bid adjusted for dividends. Marks exclude exit fees. Unsettled change counts toward your next order.");
         v.heading("Holdings");
         if (cost==0) v.line("No shares held. Choose a listing to review a trade.");
         for (Company c : b.stocks.values()) if (c.held>0) {
@@ -477,6 +477,8 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             v.line("Review before settlement. Brokerage " + percent(r.fee/100d) + " per side.");
         }
         v.heading("Price history");
+        if (c.awaitingClose && c.historyCount()>0 && c.quote!=c.close(0))
+            v.line("The price reflects a dividend paid during suspension. The chart ends at the last trading close.");
         chart(v,c.historyCount(),c::close,"cr");
         if (c.held>0 || c.dividends>0 || c.realized!=0) {
             v.heading("Your investment");
@@ -573,11 +575,11 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         v.line("Invest 700,000 cr for 7,000 founder shares. A local freight business uses the colony's port and its own accounts. It does not withdraw colony income.");
         v.line("5,100 founder shares stay locked. After one day, open the company to offer 3,000 new shares to the public.");
         boolean any=false;
-        for (MarketAPI m : Global.getSector().getEconomy().getMarketsCopy()) if (m.isPlayerOwned() && !m.isHidden()) {
+        for (MarketAPI m : Global.getSector().getEconomy().getMarketsCopy()) if (eligibleColony(m)) {
             any=true;
             String id = "charter_"+m.getId();
             if (b.stocks.containsKey(id)) v.button(b.stocks.get(id).spec.name,"pick:"+id);
-            else v.button("Incorporate at "+m.getName(),"found:"+m.getId());
+            else v.button("Incorporate at "+Campaign.marketName(m),"found:"+m.getId());
         }
         if (!any) v.line("Found or acquire a colony to register a company.");
     }
@@ -599,7 +601,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             v.line("Place "+money(c.offer.price*n)+" cr in escrow for "+n+" new "+c.spec.ticker+" shares. Settlement on "+date(c.offer.deadline)+".");
             v.field("New stake if funded",percent(100d*(c.held+c.offer.subscribed+n)/(c.shares+c.offer.quantity)));
         } else if (proposed.startsWith("found:")) {
-            v.line("Commit 700,000 cr to the treasury of a new freight charter at "+market(proposed).getName()+"?");
+            v.line("Commit 700,000 cr to the treasury of a new freight charter at "+Campaign.marketName(market(proposed))+"?");
         } else if (proposed.startsWith("vote:")) {
             int motion = number(proposed);
             v.line(c.spec.ticker+" board motion for "+POLICIES[motion]+" at month end.");
@@ -616,9 +618,14 @@ public final class ExchangeIntel extends BaseIntelPlugin {
     }
 
     private static int number(String action) { return Integer.parseInt(action.substring(action.indexOf(':')+1)); }
+    private static boolean eligibleColony(MarketAPI m) {
+        return m!=null && m.isPlayerOwned() && m.isInEconomy() && !m.isHidden() &&
+                m.getId()!=null && !m.getId().isBlank();
+    }
     private static MarketAPI market(String action) {
-        MarketAPI m=Global.getSector().getEconomy().getMarket(action.substring(6));
-        require(m!=null && m.isPlayerOwned() && !m.isHidden(),"Colony no longer eligible.");
+        String id=action.substring(6);
+        MarketAPI m=Global.getSector().getEconomy().getMarket(id);
+        require(eligibleColony(m) && id.equals(m.getId()),"Colony no longer eligible.");
         return m;
     }
     private void execute(Campaign run) {
@@ -631,7 +638,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             else if (cmd.startsWith("vote:")) vote(draft,c,number(cmd));
             else if (cmd.startsWith("found:")) {
                 MarketAPI m=market(cmd);
-                charter(draft,m.getId(),m.getName(),m.getFactionId(),m.getSize(),run.fleet());
+                charter(draft,m.getId(),Campaign.marketName(m),m.getFactionId(),m.getSize(),run.fleet());
             } else if (cmd.equals("ipo")) Simulation.openOffer(draft,c,true);
         });
         message = "Confirmed. See account activity and the sector wire.";

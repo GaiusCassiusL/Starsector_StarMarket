@@ -20,7 +20,6 @@ public final class Simulation {
             MarketData.begin(b);
             for (Company c : b.stocks.values()) {
                 if (b.day <= c.opened) continue;
-                long before=c.quote;
                 Signal s = inputs.get(c.spec.id);
                 c.traded = 0;
                 if (s == null || s.missing) {
@@ -38,7 +37,7 @@ public final class Simulation {
                 }
                 if (quarterEnd) closeQuarter(b,c);
                 if (quarterEnd && closing.getMonthValue()==12) closeYear(b,c);
-                MarketData.observe(b,c,before);
+                MarketData.observe(b,c);
             }
             MarketData.finish(b,r);
             b.revision++;
@@ -86,7 +85,9 @@ public final class Simulation {
         if (!reason.equals(c.reason) && (c.count>1 || !reason.startsWith("Routine"))) b.dispatch(c,reason);
         c.reason = reason;
 
-        c.previous = c.quote;
+        // A distribution during a halt changes the mark, but the last trading
+        // close remains the comparison price when the listing reopens.
+        c.previous = c.awaitingClose && c.count>0 ? c.close(0) : c.quote;
         double normal = spec.revenue - spec.expenses;
         double earn = clamp((.74*c.earnings + .26*(sales-costs))/normal,-1,2.6);
         double assets = clamp((c.cash - c.initialCash() - c.arrears) / (double)(spec.price*spec.shares),-.42,.40);
@@ -156,9 +157,7 @@ public final class Simulation {
         c.dividends = Math.addExact(c.dividends,c.lastDividend);
         b.wallet = Math.addExact(b.wallet,c.lastDividend);
         // Mark ex-dividend now. The lower cash balance feeds subsequent daily targets.
-        long before=c.quote;
         c.quote = Math.max(10,c.quote - Math.round(c.distributed/(double)c.shares));
-        if (c.suspended() && c.quote!=before) c.recordClose();
         if (c.held > 0) {
             b.entry(c.spec.ticker + "   Dividend " + signed(c.lastDividend) + " on " + c.held + " shares");
             if (c.distributed == 0) b.dispatch(c,"Dividend suspended: " +

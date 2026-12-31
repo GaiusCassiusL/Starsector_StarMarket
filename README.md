@@ -24,7 +24,7 @@ Open **Market overview** and enter part of a ticker, name, market, faction or co
 
 Daily movement needs two closes and volatility needs three. Private and suspended companies appear at the end of both rankings, along with stocks that have too little price history. When a suspension ends, trading can resume immediately. Rankings wait for the next recorded trading close.
 
-If a faction, commodity or market display name is unavailable, the exchange uses its ID for that label. You can still search by ID and trade while the underlying market data is available.
+If a faction, commodity or market display name is unavailable, the exchange uses its ID for that label. Colony charters and generated companies use the same fallback. You can still search by ID and trade while the underlying market data is available.
 
 Choose a company and select **Research & alerts**. The chart shows the latest 7, 30 or 90 available closes. Hover over the line to read individual values. Suspensions can leave gaps between recorded prices. The research page also shows company announcements, unpaid losses, trading limits and current operating risks.
 
@@ -94,7 +94,7 @@ Each business models its own sales, costs, cash reserve and unpaid losses. The m
 
 At month end, the company covers its expenses and outstanding losses before sharing profits. Its reserve target limits distributions. You receive the fraction of the dividend pool represented by the shares you hold at the cutoff. Fractions of a cent carry forward for that company, even across a change in share count. The full pool leaves the company, and prices adjust for the payout. A partial first month accrues only the days simulated. A loss or depleted treasury can suspend dividends.
 
-If an underlying market or required definition disappears, trading is suspended. The company keeps your shares and settles the days it operated, including any dividend due and the corresponding price adjustment. Months without any observations leave the last statement in place and pay nothing. Quarterly reports cover only months settled in that quarter. A change of faction control affects operating results while the market exists.
+If an underlying market or required definition disappears, trading is suspended. The company keeps your shares and settles the days it operated. A dividend during suspension adjusts the value of your position. The chart, index returns and volatility use trading closes, so the first close after reopening compares with the last close before suspension. Months without any observations leave the last statement in place and pay nothing. Quarterly reports cover only months settled in that quarter. A change of faction control affects operating results while the market exists.
 
 The exchange checks whether a producer's industry actually supplies its listed commodity. Production stoppages reduce output even if imports are available. Shipping companies and brokers can depend on imported goods.
 
@@ -114,6 +114,8 @@ On the closing date, simulated outside investors fill the balance if the operati
 Only one motion can be pending per company. You must still qualify when the meeting occurs. Income targets 75% distribution. Reinvestment targets 15% and increases both sales and expenses. Security restores the charter payout and costs an additional 2.5% of base expenses. Strategic shareholders maintain their block by subscribing proportionally to new issues. Owning stock never changes planetary ownership.
 
 **Colony charters** lets you invest 700,000 cr in a freight company at a player-owned colony. Your 7,000 founder shares are private until flotation. From the following day, use the listing to offer 3,000 new shares to outside investors at 100 cr each. A successful offering leaves you with 70% ownership and commits 300,000 cr to orbital freight berths. The permanent founder lock is 5,100 shares. There is one charter per colony and a ten-charter limit. This business has separate accounts and never collects the colony's income a second time.
+
+When you confirm incorporation, the exchange rechecks colony ownership and availability and reads the company's operating data. If the colony is no longer eligible or required data is missing, the order is cancelled without charging you.
 
 The order ticket appears after a successful offering. Board actions remain available while the company is private. At flotation, the chart and volatility calculations start with the first public close. Older saves lack the IPO date, so the upgrade uses completed construction days to identify confirmed public prices. If construction paused, the public chart may initially show fewer closes.
 

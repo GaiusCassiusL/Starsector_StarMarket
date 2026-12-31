@@ -22,12 +22,13 @@ final class IntelTest extends Campaign.Host {
     private final MutableValue cash=new MutableValue(1000000);
     private Campaign run;
     private String failure="";
+    private int saves;
     long day() { return today; }
     long dayKey() { return today; }
     boolean inCampaign() { return true; }
     boolean paused() { return false; }
     MutableValue balance() { return cash; }
-    void save(Book b) {}
+    void save(Book b) { saves++; }
     void notifyPayment(long amount) {}
 
     private String name(String field,String text) {
@@ -55,19 +56,28 @@ final class IntelTest extends Campaign.Host {
         var access=new StatBonus();
         access.modifyFlat("fixture",.75f);
         var market=api(MarketAPI.class,m->switch(m) {
+            case "getId" -> failure.equals("replaced") ? "another_colony" : "haven";
             case "getName" -> name("market","Chicomoztoc");
-            case "isInEconomy","isPlayerOwned" -> true;
-            case "isHidden" -> false;
+            case "isInEconomy" -> !failure.equals("removed");
+            case "isPlayerOwned" -> !failure.equals("lost");
+            case "isHidden" -> failure.equals("hidden");
             case "getSize" -> s.size;
             case "getStabilityValue" -> 7f;
             case "getAccessibilityMod" -> access;
             case "getFactionId" -> s.faction;
             case "getFaction" -> faction;
             case "getIndustry" -> industry;
-            case "getCommodityData" -> data;
+            case "getCommodityData" -> {
+                if (failure.equals("broken")) throw new IllegalStateException("Market read failed");
+                yield failure.equals("no supplies") ? null : data;
+            }
             default -> throw new AssertionError(m);
         });
-        var economy=api(EconomyAPI.class,m->market);
+        var economy=api(EconomyAPI.class,m->switch(m) {
+            case "getMarketsCopy" -> List.of(market);
+            case "getMarket" -> failure.equals("deleted") ? null : market;
+            default -> throw new AssertionError(m);
+        });
         Global.setSector(api(SectorAPI.class,m->switch(m) {
             case "getTransientScripts" -> List.of(run);
             case "getEconomy" -> economy;
@@ -102,25 +112,58 @@ final class IntelTest extends Campaign.Host {
         failure="";
     }
 
+    private void incorporate(ExchangeIntel intel,IntelUIAPI ui,CustomPanelAPI panel,Set<Object> buttons,List<String> text) {
+        Book initial=run.book();
+        long balance=run.fleet()+initial.wallet;
+        int written=saves;
+        // The campaign must protect the debit even if ownership changes after the UI checks.
+        failure="lost";
+        rejects(()->run.command(initial.revision,
+                draft->charter(draft,"haven","Haven","player",8,run.fleet())));
+        check(run.book()==initial && saves==written && run.fleet()+initial.wallet==balance,
+                "lost colony cannot receive charter funds");
+        intel.buttonPressConfirmed("charters",ui);
+        for (String fault:List.of("removed","deleted","hidden","lost","replaced","no supplies","broken","market")) {
+            failure="market";
+            buttons.clear();
+            text.clear();
+            intel.createLargeDescription(panel,400,800);
+            check(buttons.contains("found:haven") && text.contains("Incorporate at haven"),"colony name fallback");
+            intel.buttonPressConfirmed("found:haven",ui);
+            intel.createLargeDescription(panel,400,800);
+            check(buttons.contains("confirm") && text.stream().anyMatch(t->t.endsWith(" at haven?")),
+                    "preview uses the same colony name");
+            failure=fault;
+            intel.buttonPressConfirmed("confirm",ui);
+            if (fault.equals("market")) break;
+            check(run.ready() && run.book()==initial && saves==written && run.fleet()+initial.wallet==balance &&
+                    !initial.stocks.containsKey("charter_haven") && initial.ledger.isEmpty(),
+                    "invalid colony at confirmation changes nothing: "+fault);
+        }
+        Company founded=run.book().stocks.get("charter_haven");
+        check(founded!=null && !founded.suspended() && founded.spec.name.equals("haven Colonial Freight") &&
+                run.fleet()+run.book().wallet==balance-CHARTER_COST && saves==written+1,
+                "successful retry incorporates exactly once despite missing label");
+        failure="";
+    }
+
     private void controls(Config cfg) {
         Book b=start();
         today=b.day;
-        b.stocks.clear();
-        charter(b,"haven","Haven","player",8,CHARTER_COST);
+        b.stocks.keySet().retainAll(Set.of("smd"));
         run=new Campaign(cfg,b,this);
         try {
             var intel=new ExchangeIntel();
             var ui=api(IntelUIAPI.class,m->null);
-            intel.buttonPressConfirmed("projects",ui);
-            intel.buttonPressConfirmed("pick:charter_haven",ui);
             Set<Object> buttons=new HashSet<>();
+            List<String> text=new ArrayList<>();
             var label=api(LabelAPI.class,m->null);
             var pos=api(PositionAPI.class,m->null);
             var button=api(ButtonAPI.class,m->m.equals("getPosition") ? pos : null);
             var tip=(TooltipMakerAPI)Proxy.newProxyInstance(TooltipMakerAPI.class.getClassLoader(),
                     new Class<?>[]{TooltipMakerAPI.class},(p,m,args)->switch(m.getName()) {
-                case "addButton" -> { buttons.add(args[1]); yield button; }
-                case "addPara" -> label;
+                case "addButton" -> { buttons.add(args[1]); text.add((String)args[0]); yield button; }
+                case "addPara" -> { text.add((String)args[0]); yield label; }
                 case "addSpacer" -> button;
                 default -> null;
             });
@@ -129,6 +172,9 @@ final class IntelTest extends Campaign.Host {
                 case "addUIElement" -> pos;
                 default -> null;
             });
+            incorporate(intel,ui,panel,buttons,text);
+            intel.buttonPressConfirmed("projects",ui);
+            intel.buttonPressConfirmed("pick:charter_haven",ui);
             var orders=Set.of("buy","sell","maxbuy","maxsell","qty:1","delta:1");
             for (String stage:List.of("private","eligible","pending","public")) {
                 buttons.clear();

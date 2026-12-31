@@ -104,6 +104,42 @@ final class MarketDataTest {
         Simulation.advance(saved,r,inputs,saved.day+1);
         check(risk(listed).changes()==2 && listed.historyCount()==3,"three public closes establish volatility");
     }
+    private static void haltedDividend() {
+        Book b=start();
+        long start=b.day;
+        charter(b,"haven","Haven","player",5,CHARTER_COST);
+        Company c=b.stocks.get("charter_haven");
+        Rules r=config.rules;
+        var inputs=signals(b);
+        Simulation.advance(b,r,inputs,start+1);
+        Simulation.openOffer(b,c,true);
+        Simulation.advance(b,r,inputs,c.offer.deadline);
+        long first=c.quote, cash=b.wallet;
+        inputs.get(c.spec.id).missing=true;
+        Simulation.advance(b,r,inputs,start+31);
+        check(c.suspended() && c.lastDividend>0 && b.wallet==cash+c.lastDividend && c.quote<first,
+                "a halted charter still pays earned dividends and adjusts its mark");
+        check(c.historyCount()==1 && c.close(0)==first && risk(c).changes()==0 &&
+                b.holdings.at(0)==c.held*bid(c,r),"a mark adjustment is not a trading close");
+        var xml=serializer();
+        Book saved=(Book)xml.fromXML(xml.toXML(b));
+        saved.migrate();
+        Company reopened=saved.stocks.get(c.spec.id);
+        long level=saved.indices.get("spaceport").at(0);
+        inputs.get(c.spec.id).missing=false;
+        Simulation.advance(saved,r,inputs,saved.day+1);
+        check(reopened.hasMove() && reopened.previous==first && reopened.historyCount()==2 &&
+                risk(reopened).changes()==1,"reopening compares actual trading closes across reload");
+        double change=saved.stocks.values().stream().filter(x->industry(x).equals("spaceport"))
+                .mapToDouble(x->(x.close(0)-x.close(1))/(double)x.close(1)).average().orElseThrow();
+        check(saved.indices.get("spaceport").at(0)==Math.round(level*(1+change)),
+                "resumed index uses the same prices as the chart");
+        for (boolean reverse:List.of(false,true))
+            check(screen(saved,"",Filter.ACTIVE,"",Sort.RISK,reverse).get(saved.stocks.size()-1)==reopened,
+                    "a dividend during a halt cannot qualify a stock for volatility ranking");
+        Simulation.advance(saved,r,inputs,saved.day+1);
+        check(reopened.historyCount()==3 && risk(reopened).changes()==2,"three actual closes qualify");
+    }
     private static void searchAndRank() {
         Book b=start();
         for (var term:Map.of("Heavy Machinery","heavy_machinery","Tri-Tachyon","tritachyon",
@@ -214,6 +250,7 @@ final class MarketDataTest {
     static void verify() {
         indicesAndPortfolio();
         privateCharter();
+        haltedDividend();
         searchAndRank();
         annual();
         alertsAndScreen();

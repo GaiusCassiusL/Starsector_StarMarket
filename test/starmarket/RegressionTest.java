@@ -287,6 +287,7 @@ final class RegressionTest extends Campaign.Host {
         long start=b.day;
         Simulation.advance(b,config.rules,inputs,start+89);
         long previousCash=c.cash, previousPaid=b.wallet, previousQuote=c.quote;
+        int previousCursor=c.cursor;
         check(c.days==30 && c.months==2,"March 31 setup");
         inputs.get("apc").missing=true;
         Simulation.advance(b,config.rules,inputs,start+90);
@@ -294,7 +295,8 @@ final class RegressionTest extends Campaign.Host {
               "partially observed March settled through day 30");
         check(c.distributed==5806451 && c.lastDividend==58064 && c.cash-previousCash==c.profit()-c.distributed
                 && b.wallet-previousPaid==c.lastDividend,"partial dividend, company and player reconcile");
-        check(c.quote==previousQuote-58 && c.close(0)==c.quote,"partial dividend adjusts marked quote once");
+        check(c.quote==previousQuote-58 && c.close(0)==previousQuote && c.cursor==previousCursor,
+                "partial dividend adjusts the mark once without changing the trading history");
         check(c.reportDay==b.day && c.reportMonths==3 && c.reportSales==160000000+c.revenue &&
                 c.months==0 && c.quarterSales==0,"quarter on missing date");
         long paid=b.wallet;

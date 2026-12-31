@@ -32,7 +32,7 @@ public final class MarketData {
             s.returns=0;
         }
     }
-    private static void add(Book b,String key,Company c,long before) {
+    private static void add(Book b,String key,Company c) {
         Series s=b.indices.get(key);
         if (s==null) {
             s=new Series();
@@ -43,15 +43,15 @@ public final class MarketData {
         // Count an IPO as a member immediately. A fabricated zero return
         // would dilute the other members' moves on its first public close.
         if (c.hasMove()) {
-            s.returns+=(c.quote-before)/(double)before;
+            s.returns+=(c.quote-c.previous)/(double)c.previous;
             s.contributors++;
         }
     }
-    static void observe(Book b,Company c,long before) {
+    static void observe(Book b,Company c) {
         if (c.suspended()) return;
         if (c.trading()) {
-            add(b,SECTOR,c,before);
-            add(b,industry(c),c,before);
+            add(b,SECTOR,c);
+            add(b,industry(c),c);
         }
         if (c.alertAbove>0 && c.quote>=c.alertAbove) {
             b.alert(c,"Closed at "+money(c.quote)+" cr, reaching the upper target of "+money(c.alertAbove)+".");
