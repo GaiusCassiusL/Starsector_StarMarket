@@ -1,5 +1,9 @@
 # Sector Exchange release notes
 
+## Unreleased
+
+- Added TriOS update checks, a direct link to the compiled GitHub release and a changelog link. The original 1.3.0 ZIP needs a one-time installation of the update files.
+
 ## 1.3.0
 
 This release includes the features and fixes from the 1.2.0 test builds for Starsector 0.98.5a-RC10. It keeps the final test build's save format.

@@ -1,6 +1,28 @@
 param([switch]$Test, [switch]$Package, [switch]$Bench)
 $ErrorActionPreference = 'Stop'
 
+function Confirm-StarMarketVersion([string]$Folder) {
+    $info = Get-Content -LiteralPath (Join-Path $Folder 'mod_info.json') -Raw | ConvertFrom-Json
+    $file = "$($info.id).version"
+    $csv = Get-Content -LiteralPath (Join-Path $Folder 'data/config/version/version_files.csv')
+    if ($csv[0] -cne 'version file' -or $csv[1] -cne $file) {
+        throw "TriOS must be able to find $file in version_files.csv"
+    }
+    $check = Get-Content -LiteralPath (Join-Path $Folder $file) -Raw | ConvertFrom-Json
+    $v = $info.version
+    $version = "$($v.major).$($v.minor).$($v.patch)"
+    $repo = 'GaiusCassiusL/Starsector_StarMarket'
+    $raw = "https://raw.githubusercontent.com/$repo/main"
+    if ($check.modName -cne $info.name -or
+        $check.modVersion.major -ne $v.major -or $check.modVersion.minor -ne $v.minor -or
+        $check.modVersion.patch -ne $v.patch -or
+        $check.masterVersionFile -cne "$raw/$file" -or $check.changelogURL -cne "$raw/CHANGELOG.md" -or
+        $check.directDownloadURL -cne "https://github.com/$repo/releases/download/v$version/StarMarket-$version.zip") {
+        throw "Update $file to match mod_info.json and the v$version release URLs"
+    }
+    return $version
+}
+
 function Confirm-StarMarketPackage([string]$Archive, [string]$Folder) {
     $expected = @{}
     foreach ($file in Get-ChildItem -LiteralPath $Folder -File -Recurse) {
@@ -25,6 +47,7 @@ function Confirm-StarMarketPackage([string]$Archive, [string]$Folder) {
 
 Push-Location $PSScriptRoot
 try {
+    $version = Confirm-StarMarketVersion $PSScriptRoot
     $game = if ($env:STARSECTOR_HOME) { $env:STARSECTOR_HOME } else { 'D:\Starsector\Starsector' }
     $core = Join-Path $game 'starsector-core'
     $jdk = if ($env:STARMARKET_JDK) { $env:STARMARKET_JDK } else { Join-Path $game 'jdk-28+29' }
@@ -75,9 +98,9 @@ try {
         $folder = Join-Path $target 'StarMarket'
         New-Item -ItemType Directory -Path "$folder\jars",'dist' -Force | Out-Null
         Copy-Item -LiteralPath 'jars\StarMarket.jar' -Destination "$folder\jars"
-        Copy-Item -LiteralPath 'mod_info.json','data','README.md','CHANGELOG.md','LICENSE.txt' -Destination $folder -Recurse
-        $version = (Get-Content -LiteralPath 'mod_info.json' -Raw | ConvertFrom-Json).version
-        $archive = Join-Path $PSScriptRoot "dist\StarMarket-$($version.major).$($version.minor).$($version.patch).zip"
+        Copy-Item -LiteralPath 'mod_info.json','starmarket.version','data','README.md','CHANGELOG.md','LICENSE.txt' -Destination $folder -Recurse
+        $version = Confirm-StarMarketVersion $folder
+        $archive = Join-Path $PSScriptRoot "dist\StarMarket-$version.zip"
         Compress-Archive -LiteralPath $folder -DestinationPath $archive -Force
         Confirm-StarMarketPackage $archive (Resolve-Path -LiteralPath $folder).Path
         Write-Output "Verified $archive"

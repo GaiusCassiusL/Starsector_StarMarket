@@ -12,6 +12,14 @@ The Command tab was tested with AshLib 2.3.1 and LazyLib 3.0.0. Both libraries a
 
 To keep using Intel with AshLib enabled, set `useCommandTab` to `false` in `data/config/starmarket/settings.json` and restart the game. Both locations use the same saved portfolio.
 
+### Updates in TriOS
+
+TriOS reads `data/config/version/version_files.csv` and `starmarket.version` to check GitHub for newer releases and download the compiled ZIP. No in-game update plugin is required.
+
+The original 1.3.0 release predates these files. To enable checks on that installation, copy [starmarket.version](starmarket.version) next to `mod_info.json` and [version_files.csv](data/config/version/version_files.csv) into `StarMarket/data/config/version/`. Use the files matching your installed version. Alternatively, install a package containing both files once, then refresh the mod list in TriOS.
+
+### Save compatibility
+
 Keep the mod installed on saves that use it. The campaign stores the financial state and, when using Intel, the exchange entry. Selling your positions does not remove those references. Return to a pre-installation save to play without the mod.
 
 Back up older campaigns before loading them with 1.3.0. The game may show a version warning. Existing positions, subscriptions and price history carry over. Saves from the final 1.2.0 test build already use the same save format. When upgrading from 1.1.x or earlier, the index, watchlist, portfolio and company news histories start with the upgrade. Annual totals start with the recorded months in the open quarter. Upgrading from 1.0.0 also adds 24 companies at their reference prices. Keep your earlier save if you might return to an older mod version.
@@ -164,3 +172,5 @@ From a source checkout on Windows, use PowerShell 7 and a JDK supporting `--rele
 ```
 
 Building the Command adapter requires AshLib at compile time. The script looks for `mods/Ashlib*/jars/ashlib.jar` under the game directory. Set `STARMARKET_ASHLIB` to the full path of the JAR to choose a specific installation. The ZIP excludes AshLib, game libraries and all tests. It is written to `dist/StarMarket-1.3.0.zip`.
+
+For a new release, update the version in `mod_info.json` and `starmarket.version` together. Set `directDownloadURL` to the compiled `StarMarket-X.Y.Z.zip` asset on the corresponding `vX.Y.Z` release. TriOS reads the manifest on `main`, so have the asset available before advertising the new version there.
