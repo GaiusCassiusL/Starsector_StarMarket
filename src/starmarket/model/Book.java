@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 
 /** The only durable financial state. Money is in hundredths of a credit. */
 public final class Book {
-    public static final int SCHEMA = 6;
+    public static final int SCHEMA = 7;
     public int schema = SCHEMA;
     public long seed, day, revision, wallet;
     // Until the player makes an explicit choice the configuration supplies the default.
@@ -15,6 +15,10 @@ public final class Book {
     public int marketCursor;
     public LinkedHashMap<String, Company> stocks = new LinkedHashMap<>();
     public ArrayList<String> news = new ArrayList<>(), ledger = new ArrayList<>();
+    public LinkedHashMap<String,Series> indices = new LinkedHashMap<>();
+    public Series performance = new Series(), holdings = new Series();
+    public ArrayList<String> alerts = new ArrayList<>();
+    public long alertCount;
     public ArrayList<Interval> pending = new ArrayList<>();
     // The observation in effect for the current, unfinished trading day survives a reload.
     public LinkedHashMap<String,Signal> observations;
@@ -56,12 +60,39 @@ public final class Book {
         }
     }
 
+    /** Fixed-length daily series. Prices and index points use hundredths. */
+    public static final class Series {
+        public long[] points = new long[90];
+        public int count, cursor, members;
+        transient double returns;
+        public long at(int ago) {
+            if (ago<0 || ago>=count) throw new IndexOutOfBoundsException();
+            return points[Math.floorMod(cursor-1-ago,points.length)];
+        }
+        public void record(long value) {
+            points[cursor]=value;
+            cursor=(cursor+1)%points.length;
+            count=Math.min(count+1,points.length);
+        }
+        Series copy() {
+            Series s=new Series();
+            System.arraycopy(points,0,s.points,0,points.length);
+            s.count=count; s.cursor=cursor; s.members=members;
+            return s;
+        }
+    }
+
     public static final class Company implements Cloneable {
         public Spec spec;
         public int shares, strategicShares, held, traded, payout;
         public long quote, previous, cost, realized, dividends, lastDividend, cash, reserve, arrears;
         public long revenue, expenses, distributed, lastClose, opened, nextOffer;
         public long quarterSales, quarterCost, quarterPool, reportSales, reportCost, reportPool, reportDay;
+        public long yearSales, yearCost, yearPool, annualSales, annualCost, annualPool, annualDay;
+        public int yearMonths, annualMonths;
+        public boolean watched;
+        public long alertAbove, alertBelow;
+        public ArrayList<String> dispatches=new ArrayList<>();
         public int reportMonths, months, statementDays;
         public double salesAcc, expenseAcc, earnings, residual;
         public int days, policy, motion, completed, attempts;
@@ -76,6 +107,7 @@ public final class Book {
             try {
                 Company c = (Company) super.clone();
                 c.closes = closes.clone();
+                c.dispatches = new ArrayList<>(dispatches);
                 c.offer = offer == null ? null : offer.copy();
                 return c;
             } catch (CloneNotSupportedException impossible) { throw new AssertionError(impossible); }
@@ -150,6 +182,11 @@ public final class Book {
         b.nextListingDay = nextListingDay;
         b.marketCursor = marketCursor;
         b.observations = observations;
+        b.alertCount=alertCount;
+        b.alerts.addAll(alerts);
+        b.performance=performance.copy();
+        b.holdings=holdings.copy();
+        indices.forEach((key,value)->b.indices.put(key,value.copy()));
         b.ledger.addAll(ledger);
         b.news.addAll(news);
         for (Company c : stocks.values()) b.stocks.put(c.spec.id,c.copy());
@@ -217,12 +254,37 @@ public final class Book {
             }
             schema=6;
         }
+        if (schema==6) {
+            performance=new Series();
+            holdings=new Series();
+            indices=new LinkedHashMap<>();
+            alerts=new ArrayList<>();
+            for (Company c:stocks.values()) {
+                c.dispatches=new ArrayList<>();
+                // Only the open quarter has reliable, dated running totals.
+                c.yearMonths=c.months;
+                c.yearSales=c.quarterSales;
+                c.yearCost=c.quarterCost;
+                c.yearPool=c.quarterPool;
+            }
+            schema=7;
+        }
     }
     public static String date(long day) {
         LocalDate d = LocalDate.ofEpochDay(day);
         return d.getDayOfMonth() + "/" + d.getMonthValue() + "/" + d.getYear();
     }
     public void note(String message) { append(news, date(day) + "   " + message, 48); }
+    public void dispatch(Company c,String message) {
+        String line=date(day)+"   "+c.spec.ticker+"   "+message;
+        append(news,line,48);
+        append(c.dispatches,line,16);
+    }
+    public void alert(Company c,String message) {
+        alertCount++;
+        append(alerts,date(day)+"   "+c.spec.ticker+"   "+message,32);
+        dispatch(c,message);
+    }
     public void entry(String message) { append(ledger, date(day) + "   " + message, 80); }
     private void append(ArrayList<String> list, String message, int limit) {
         list.add(0, message);

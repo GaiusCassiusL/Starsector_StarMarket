@@ -167,6 +167,9 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         void notifyPayment(long payout) {
             Global.getSector().getCampaignUI().addMessage("Sector Exchange: " + money(payout) + " cr in dividends or refunds.");
         }
+        void notifyAlert(String message) {
+            Global.getSector().getCampaignUI().addMessage("Price alert: "+message);
+        }
         private static Industry industry(MarketAPI m,String id) {
             Industry i = m.getIndustry(id);
             if (i == null && id.equals("spaceport")) i = m.getIndustry("megaport");
@@ -326,7 +329,9 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         next.pending.addAll(book.pending);
         if (next.day == next.pending.get(0).through) next.pending.remove(0);
         long payout = next.wallet-book.wallet;
+        long fired = next.alertCount-book.alertCount;
         publish(next);
+        if (fired>0) host.notifyAlert(fired==1 ? next.alerts.get(0) : fired+" alerts. See the exchange watchlist.");
         if (payout > 0 && rules.notify) host.notifyPayment(payout);
         maxApply = Math.max(maxApply,System.nanoTime()-start);
         maxCompute = Math.max(maxCompute,result.nanos());

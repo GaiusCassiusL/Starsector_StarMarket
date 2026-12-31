@@ -2,9 +2,9 @@
     "id": "starmarket",
     "name": "Sector Exchange",
     "author": "StarMarket Project",
-    "version": {"major":1,"minor":1,"patch":2},
+    "version": {"major":1,"minor":2,"patch":0},
     "gameVersion": "0.98.5a-RC10",
-    "description": "Trade shares in 32 businesses, collect dividends and fund new ventures from the Trade tab in Intel. Enable local listings for extra companies based on industries in your campaign.",
+    "description": "Trade shares, earn dividends and finance new ventures in Intel. Track companies with watchlists, price alerts, interactive charts and market indices. Optional local listings add companies from your campaign.",
     "jars": ["jars/StarMarket.jar"],
     "modPlugin": "starmarket.StarMarketPlugin"
 }

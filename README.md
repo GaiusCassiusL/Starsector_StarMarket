@@ -1,4 +1,4 @@
-# Sector Exchange 1.1.2
+# Sector Exchange 1.2.0
 
 A Starsector **0.98.5a-RC10** campaign mod. Buy shares in 32 fictional businesses, earn dividends, subscribe to capital projects, and start a freight company at a colony you own. No additional mods are required.
 
@@ -10,11 +10,23 @@ A Starsector **0.98.5a-RC10** campaign mod. Buy shares in 32 fictional businesse
 
 Keep the mod installed on saves that use it. The Intel entry and financial state are serialized into the campaign. Selling your positions does not remove those references. Return to a pre-installation save to play without the mod.
 
-Back up older campaigns before loading them with 1.1.2. The game may show a version warning. Existing positions, subscriptions and history carry over. Upgrading from 1.0.0 also adds 24 companies at their reference prices. Keep your earlier save if you might return to an older mod version.
+Back up older campaigns before loading them with 1.2.0. The game may show a version warning. Existing positions, subscriptions and price history carry over. The new index, watchlist, portfolio and company news histories start with the upgrade. Annual totals start with the recorded months in the open quarter. Upgrading from 1.0.0 also adds 24 companies at their reference prices. Keep your earlier save if you might return to an older mod version.
 
 If an older campaign missed a quarter close, the upgrade retains the latest verifiable monthly statement from the current quarter. It leaves the wallet and past dividend payments unchanged. A repaired quarterly report can cover fewer than three months.
 
 IPG now tracks organics at Cethlenn, including in upgraded saves. If a new fixed listing needs a symbol used by a generated company, the generated company receives a numbered suffix. The Sector wire announces the change. The investment stays with the same company. Historical ledger entries retain the symbol in use at the time.
+
+## Research and alerts
+
+Open **Market overview** and enter part of a ticker, name, market, faction or commodity. Click Search. Click the list and industry filters to cycle through their choices. You can sort by ticker, price, daily movement, ownership or volatility. Clear all restores the original order and shows the full roster.
+
+Choose a company and select **Research & alerts**. The chart shows the latest 7, 30 or 90 available closes. Hover over the line to read individual values. Suspensions can leave gaps between recorded prices. The research page also shows company announcements, unpaid losses, trading limits and current operating risks.
+
+- **Volatility** is the standard deviation of up to 30 consecutive percentage changes in the closing price. **Largest fall** measures the biggest percentage decline from a prior peak over the same window. Short histories give less information.
+- **Watchlist & alerts** shows watched stocks and any company with a live target. Enter a price in credits above or below the latest close and select the matching direction. Each target fires once on a qualifying active close. Setting an alert also watches the company. Unwatching leaves active targets in place until you clear them. The latest 32 triggered alerts and 16 dispatches per company survive saves.
+- **Annual statements** show sales, costs, profit and dividend pools for the previous cycle and the current year to date. They count completed monthly statements. Partial months contribute only recorded earnings.
+- **Market indices** use a base of 1,000 points. Each day, the composite and industry levels change by the average percentage price move of the active members. A new listing contributes its first price move at the next close. A group with no active members keeps its level. Indices omit dividends. Select an industry and choose Browse these companies to see its listings.
+- **Portfolio history** switches between the value of shares at bid and cumulative gains including dividends. Buying shares changes holdings value immediately. Depositing capital does not count as a gain. The charts update at settlement and keep 90 daily points.
 
 ## Local listings
 
@@ -132,4 +144,4 @@ From a source checkout on Windows, use PowerShell 7 and a JDK supporting `--rele
 .\build.ps1 -Package
 ```
 
-The build compiles against the local game API. Tests and game libraries are excluded from the mod JAR. The package is written to `dist/StarMarket-1.1.2.zip`.
+The build compiles against the local game API. Tests and game libraries are excluded from the mod JAR. The package is written to `dist/StarMarket-1.2.0.zip`.

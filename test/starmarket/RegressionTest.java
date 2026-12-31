@@ -12,7 +12,7 @@ import static starmarket.Tests.*;
 /** Boundary cases using the production scheduler and serializer. */
 final class RegressionTest extends Campaign.Host {
     private long today;
-    private int reads;
+    private int reads, alerts;
     private boolean outage, paused, missing;
     private final MutableValue credits=new MutableValue(450000);
     long day() { return today; }
@@ -22,6 +22,7 @@ final class RegressionTest extends Campaign.Host {
     MutableValue balance() { return credits; }
     void save(Book b) {}
     void notifyPayment(long amount) {}
+    void notifyAlert(String message) { alerts++; }
     Signal read(Spec d,Map<String,MarketAPI> cache) {
         reads++;
         Signal signal=new Signal();
@@ -179,6 +180,30 @@ final class RegressionTest extends Campaign.Host {
             settle(run);
             check(run.book().stocks.values().stream().allMatch(c->c.count>=2 && !c.suspended()),
                     "overlapping passes cannot starve the end of the roster");
+        } finally { run.dispose(); }
+    }
+    private void trigger(boolean worker) throws Exception {
+        Config cfg=load();
+        cfg.rules.background=worker;
+        Book b=start();
+        today=b.day;
+        Campaign run=new Campaign(cfg,b,this);
+        try {
+            run.command(b.revision,draft->Exchange.priceAlert(draft,draft.stocks.get("apc"),false,9999));
+            outage=true;
+            run.reportEconomyTick(0);
+            settle(run);
+            today+=7;
+            frame(run);
+            run=reload(run,cfg);
+            settle(run);
+            check(alerts==1 && run.book().alertCount==1,"one campaign notification across save and replay");
+            check(run.book().stocks.get("apc").alertBelow==0 && run.book().alerts.size()==1,
+                    "notification disarmed and recorded");
+            run=reload(run,cfg);
+            today+=7;
+            settle(run);
+            check(alerts==1 && run.fleet()==45000000,"no repeated alerts or cash changes");
         } finally { run.dispose(); }
     }
     private void pausedOrder(boolean worker) throws Exception {
@@ -350,6 +375,7 @@ final class RegressionTest extends Campaign.Host {
         mixedQuarter(5);
         tickers();
         for (boolean worker : new boolean[]{false,true}) {
+            new RegressionTest().trigger(worker);
             new RegressionTest().repeatedOverlap(worker);
             new RegressionTest().pausedOrder(worker);
             for (boolean partial : new boolean[]{false,true}) {

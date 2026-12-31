@@ -10,17 +10,27 @@ import java.awt.Color;
 import java.util.*;
 import starmarket.Campaign;
 import starmarket.model.*;
+import starmarket.model.MarketData.Filter;
+import starmarket.model.MarketData.Sort;
+import java.util.function.IntToLongFunction;
 import static starmarket.model.Book.*;
 import static starmarket.model.Exchange.*;
 
 public final class ExchangeIntel extends BaseIntelPlugin {
     // UI-only state. Reopening a save never restores a live confirmation.
     private transient String page, selected, message, proposed;
-    private transient int amount, listingPage;
+    private transient int amount, listingPage, projectPage;
     private static final int PAGE_SIZE=8;
     private transient long version, previewVersion;
     private transient Ticket ticket;
     private transient boolean error;
+    private transient String query, industry, indexKey;
+    private transient Filter filter;
+    private transient Sort sort;
+    private transient int span;
+    private transient boolean descending, plotHoldings;
+    private transient TextFieldAPI searchBox, targetBox;
+    private transient List<Company> rows;
 
     protected String getName() { return "Sector Exchange"; }
     public String getIcon() { return "graphics/icons/intel/tradefleet_valuable.png"; }
@@ -58,10 +68,21 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             return;
         }
         Book b = run.book();
-        listingPage=Math.max(0,Math.min(listingPage,(b.stocks.size()-1)/PAGE_SIZE));
+        if (filter==null) {
+            filter=Filter.ALL;
+            sort=Sort.LISTED;
+            query=industry=indexKey="";
+            span=30;
+        }
+        searchBox=targetBox=null;
         version = b.revision;
         if (amount < 1) amount = 100;
         if (page == null) page = "board";
+        // The sidebar keeps the board's search and ordering when a company is opened.
+        // Projects use the full roster so a filter cannot hide a rights offer.
+        rows="projects".equals(page) ? new ArrayList<>(b.stocks.values())
+                : MarketData.screen(b,query,filter,industry,sort,descending);
+        setRowPage(Math.max(0,Math.min(rowPage(),(rows.size()-1)/PAGE_SIZE)));
         if (!b.stocks.containsKey(selected)) selected = b.stocks.keySet().iterator().next();
         Company c = b.stocks.get(selected);
         float sidebar = width >= 510 ? Math.min(232,Math.max(174,width*.29f)) : 0;
@@ -75,6 +96,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         View v = new View(panel,sidebar,left,height);
         if (sidebar == 0) {
             v.pair("Exchange","board","Portfolio","portfolio");
+            v.pair("Indices","indices","Watchlist","watch");
             v.pair("News","news","Ledger","ledger");
             v.pair("Projects","projects","Charters","charters");
             v.button("Local listings","locals");
@@ -99,6 +121,9 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             }
         }
         else switch (page) {
+            case "indices" -> indices(v,b);
+            case "watch" -> watchlist(v,b);
+            case "research" -> research(v,c,b);
             case "portfolio" -> portfolio(v,b,run.rules);
             case "news" -> journal(v,"Sector wire",b.news);
             case "ledger" -> journal(v,"Account activity",b.ledger);
@@ -159,6 +184,16 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             t.addButton(b,second,half,24,-24).getPosition().setXAlignOffset(half+6);
             t.addSpacer(0).getPosition().setXAlignOffset(-half-6);
         }
+        void periods() {
+            float size=(w-12)/3;
+            int i=0;
+            for (int n:new int[]{7,30,90}) {
+                t.addButton(Integer.toString(n),"span:"+n,n==span ? Misc.getHighlightColor() : Misc.getBasePlayerColor(),
+                        Misc.getDarkPlayerColor(),size,24,i==0 ? 5 : -24).getPosition().setXAlignOffset(i==0 ? 0 : size+6);
+                i++;
+            }
+            t.addSpacer(0).getPosition().setXAlignOffset(-2*(size+6));
+        }
     }
     private void navigation(View v,Campaign run) {
         Book b = run.book();
@@ -167,47 +202,59 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         v.t.addPara(date(b.day) + "   /   " + (run.ready() ? "OPEN" : "HOLD"),Misc.getBasePlayerColor(),5);
         v.t.addPara(money(run.fleet()) + " cr",Misc.getHighlightColor(),4);
         v.button("Market overview","board");
+        v.button("Market indices","indices");
+        v.button("Watchlist & alerts","watch");
         v.button("Portfolio","portfolio");
         v.button("Account activity","ledger");
         v.button("Sector wire","news");
         v.button("Capital projects","projects");
         v.button("Colony charters","charters");
         v.button("Local listings","locals");
-        v.heading("Listings   "+range(b));
-        pageButtons(v,b);
-        for (Company c : visible(b)) {
-            String prefix = c.held > 0 ? "* " : "";
+        boolean filtered=!"projects".equals(page) && rows.size()!=b.stocks.size();
+        v.heading((filtered ? "Matches   " : "Listings   ")+range());
+        if (filtered && !"board".equals(page)) v.button("Clear filters","reset");
+        pageButtons(v);
+        for (Company c : visible()) {
+            String prefix = (c.held>0 ? "* " : "")+(c.watched ? "+ " : "");
             v.button(prefix+c.spec.ticker + "    " + (c.suspended() ? "HALT" : money(c.quote)),"pick:"+c.spec.id);
         }
-        v.line("* Shares held");
+        v.line("* Held    + Watched");
     }
-    private String range(Book b) {
-        int offset=listingPage*PAGE_SIZE;
-        return (offset+1)+"-"+Math.min(offset+PAGE_SIZE,b.stocks.size())+" of "+b.stocks.size();
+    private int rowPage() { return "projects".equals(page) ? projectPage : listingPage; }
+    private void setRowPage(int n) {
+        if ("projects".equals(page)) projectPage=n;
+        else listingPage=n;
     }
-    private List<Company> visible(Book b) {
-        List<Company> rows=new ArrayList<>(PAGE_SIZE);
-        int offset=listingPage*PAGE_SIZE;
-        for (Company c : b.stocks.values()) {
-            if (offset-->0) continue;
-            rows.add(c);
-            if (rows.size()==PAGE_SIZE) break;
-        }
-        return rows;
+    private String range() {
+        if (rows.isEmpty()) return "0 matches";
+        int offset=rowPage()*PAGE_SIZE;
+        return (offset+1)+"-"+Math.min(offset+PAGE_SIZE,rows.size())+" of "+rows.size();
     }
-    private void pageButtons(View v, Book b) {
-        if (b.stocks.size()>PAGE_SIZE) v.pair("Previous","prevPage","Next","nextPage");
+    private List<Company> visible() {
+        int offset=rowPage()*PAGE_SIZE;
+        return rows.subList(offset,Math.min(offset+PAGE_SIZE,rows.size()));
+    }
+    private void pageButtons(View v) {
+        if (rows.size()>PAGE_SIZE) v.pair("Previous","prevPage","Next","nextPage");
     }
     private void market(View v,Book b) {
         v.title("Market overview");
-        v.line("Select a company to trade or view its price history. Prices settle daily.");
-        v.field("Listings",range(b));
-        pageButtons(v,b);
+        v.line("Find a ticker, company, market, commodity or faction");
+        searchBox=v.t.addTextField(v.w,5);
+        searchBox.setMaxChars(80);
+        searchBox.setText(query);
+        searchBox.setHint("Search listings");
+        v.pair("Search","search","Clear all","reset");
+        v.pair(filter.title,"filter",industry.isEmpty()?"All industries":MarketData.label(industry),"industry");
+        v.pair("Sort by "+sort.title,"sort",descending?"Descending":"Ascending","direction");
+        v.field("Listings",range());
+        if (rows.isEmpty()) { v.line("No listings match. Clear the filters or try another search."); return; }
+        pageButtons(v);
         if (v.w >= 605) {
             v.t.beginTable(getFactionForUIColors(),31f,"Stock",68f,"Company",v.w*.36f,
                     "Close",78f,"Day",77f,"Operating outlook",v.w*.64f-223f);
             v.t.makeTableItemsClickable();
-            for (Company c : visible(b)) {
+            for (Company c : visible()) {
                 v.t.addRow(Misc.getHighlightColor(),c.spec.ticker,Alignment.LMID,Misc.getTextColor(),c.spec.name,
                         money(c.quote),change(c.quote-c.previous),c.suspended()?"HALT":move(c),
                         Alignment.LMID,Misc.getBasePlayerColor(),c.suspended()?c.suspension:c.reason);
@@ -219,7 +266,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             for (int i=0;i<Math.min(5,b.news.size());i++) v.line(b.news.get(i));
             return;
         }
-        for (Company c : visible(b)) {
+        for (Company c : visible()) {
             v.button(c.spec.ticker + "    " + c.spec.name,"pick:"+c.spec.id);
             v.field(money(c.quote) + " cr",c.suspended()?"Suspended":move(c),change(c.quote-c.previous));
             v.t.addPara(c.suspended()?c.suspension:c.reason,Misc.getBasePlayerColor(),2);
@@ -249,6 +296,102 @@ public final class ExchangeIntel extends BaseIntelPlugin {
     @Override public void tableRowClicked(IntelUIAPI ui,TableRowClickData data) {
         buttonPressConfirmed(data.rowId,ui);
     }
+    private void chart(View v,int available,IntToLongFunction values,String unit) {
+        if (available<2) { v.line("Waiting for a second close."); return; }
+        int n=Math.min(available,span);
+        History chart=new History(n,values,unit);
+        v.line(n+" closes shown    /    Hover for values");
+        v.periods();
+        v.t.addCustom(v.panel.createCustomPanel(v.w, v.w>=500 ? 138 : 92,chart),5);
+        chart.readout=v.t.addPara(chart.caption(),Misc.getHighlightColor(),4);
+        v.field("Low / high",money(chart.low)+" / "+money(chart.high));
+        long delta=values.applyAsLong(0)-values.applyAsLong(n-1);
+        v.field("Window change",signed(delta)+" "+unit,change(delta));
+    }
+    private void indices(View v,Book b) {
+        v.title("Market indices");
+        v.line("Each active stock carries equal weight. Indices start at 1,000 and track closing prices, excluding dividends.");
+        if (b.indices.isEmpty()) { v.line("Waiting for the first trading day."); return; }
+        if (!b.indices.containsKey(indexKey)) indexKey=MarketData.SECTOR;
+        Series selectedIndex=b.indices.get(indexKey);
+        if (selectedIndex!=null) {
+            v.heading(MarketData.label(indexKey)+"   /   "+selectedIndex.members+" active");
+            chart(v,selectedIndex.count,selectedIndex::at,"pts");
+            if (!indexKey.isEmpty()) v.button("Browse these companies","browseIndex");
+        }
+        v.heading("Closing levels   /   Daily movement");
+        for (var entry:b.indices.entrySet()) {
+            Series s=entry.getValue();
+            long latest=s.at(0),prev=s.at(1);
+            String move=(latest>prev ? "+" : "")+percent(100d*(latest-prev)/prev);
+            v.button(MarketData.label(entry.getKey())+"    "+money(latest)+"    "+move,"index:"+entry.getKey());
+        }
+    }
+    private void watchlist(View v,Book b) {
+        v.title("Watchlist & alerts");
+        v.line("Choose Research & alerts from a company to set a closing price target. Each alert fires once.");
+        boolean empty=true;
+        for (Company c:b.stocks.values()) {
+            if (!c.watched && c.alertAbove==0 && c.alertBelow==0) continue;
+            empty=false;
+            v.button(c.spec.ticker+"   "+c.spec.name,"pick:"+c.spec.id);
+            v.field(c.suspended() ? "Halted" : "Close",money(c.quote)+"   "+move(c),change(c.quote-c.previous));
+            if (c.alertAbove>0) v.line("Upper target   "+money(c.alertAbove));
+            if (c.alertBelow>0) v.line("Lower target   "+money(c.alertBelow));
+        }
+        if (empty) v.line("No watched companies yet. Select a listing and press Watch.");
+        journal(v,"Triggered alerts",b.alerts);
+    }
+    private void research(View v,Company c,Book b) {
+        v.title(c.spec.ticker+"   /   "+c.spec.name);
+        v.pair("Company","company",c.watched?"Unwatch":"Watch","watchToggle");
+        chart(v,c.count,c::close,"cr");
+        v.heading("Closing price alerts");
+        v.line("Enter a target in credits. Upper and lower alerts are independent. Active targets stay on the watchlist.");
+        targetBox=v.t.addTextField(v.w,5);
+        targetBox.setMaxChars(16);
+        targetBox.setHint("Target in credits");
+        v.pair("Set upper","alertHigh","Set lower","alertLow");
+        if (c.alertAbove>0) v.button("Clear upper    "+money(c.alertAbove),"clearHigh");
+        if (c.alertBelow>0) v.button("Clear lower    "+money(c.alertBelow),"clearLow");
+        v.heading("Risk indicators");
+        MarketData.Risk risk=MarketData.risk(c);
+        if (risk.changes()<2) v.line("Waiting for three closes to estimate volatility.");
+        else {
+            v.line("Based on the last "+risk.changes()+" closing price changes.");
+            v.field("Volatility",percent(risk.volatility()));
+            v.field("Largest peak-to-trough fall",percent(risk.drawdown()));
+            v.line("Volatility measures how much daily returns vary. The largest fall measures a decline from a previous high.");
+        }
+        v.field("Daily trading limit",c.spec.liquidity+" shares");
+        v.field("Reserve cushion",signed(c.cash-c.reserve),change(c.cash-c.reserve));
+        Signal s=b.observations==null ? null : b.observations.get(c.spec.id);
+        if (c.suspended()) v.t.addPara(c.suspension,change(-1),4);
+        else if (s!=null) {
+            if (s.disrupted) v.t.addPara("Production interrupted",change(-1),4);
+            if (s.lost) v.t.addPara("Change of control",change(-1),4);
+            if (s.deficit>0) v.t.addPara("Shortage of "+s.deficit+" levels",change(-1),4);
+        }
+        if (c.arrears>0) v.field("Unpaid losses",money(c.arrears),change(-1));
+        v.heading("Annual statements");
+        if (c.annualMonths>0) annual(v,"Cycle "+java.time.LocalDate.ofEpochDay(c.annualDay-1).getYear(),
+                c.annualMonths,c.annualSales,c.annualCost,c.annualPool);
+        else v.line("No previous cycle statement recorded.");
+        annual(v,"Current cycle",c.yearMonths,c.yearSales,c.yearCost,c.yearPool);
+        v.line("Only recorded monthly closes are included. New listings and upgrades can have partial years.");
+        journal(v,"Company news",c.dispatches);
+    }
+    private static String monthlyCloses(int months) {
+        return months==1 ? "1 monthly close" : months+" monthly closes";
+    }
+    private void annual(View v,String title,int months,long sales,long cost,long pool) {
+        v.field(title,monthlyCloses(months));
+        if (months==0) return;
+        v.field("Sales",money(sales));
+        v.field("Operating costs",money(cost));
+        v.field("Profit",signed(sales-cost),change(sales-cost));
+        v.field("Dividend pool",money(pool));
+    }
     private void portfolio(View v, Book b, Rules r) {
         v.title("Portfolio");
         long cost=0,value=0,real=0,div=0,escrow=0;
@@ -264,6 +407,12 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         v.field("Total return",signed(real+div+value-cost),change(real+div+value-cost));
         v.field("Project escrow",money(escrow));
         v.field("Exchange change",money(b.wallet));
+        v.heading("Portfolio history");
+        v.pair("Total return","plotReturn","Holdings value","plotValue");
+        Series series=plotHoldings ? b.holdings : b.performance;
+        v.line(plotHoldings ? "Daily value of shares at bid. Purchases and sales change this line." :
+                "Daily realized and open gains plus dividends, in credits. Cash contributions are excluded.");
+        chart(v,series.count,series::at,"cr");
         v.line("Suspended positions use the last bid. Marks exclude exit fees. Unsettled change counts toward your next order.");
         v.heading("Holdings");
         if (cost==0) v.line("No shares held. Choose a listing to review a trade.");
@@ -289,6 +438,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         Rules r = run.rules;
         v.title(c.spec.ticker + "   /   " + money(c.quote) + " cr");
         v.t.addPara(c.spec.name + "    " + move(c),change(c.quote-c.previous),5);
+        v.pair("Research & alerts","research",c.watched?"Unwatch":"Watch","watchToggle");
         v.line(c.spec.description);
         v.t.addPara(c.reason,Misc.getBasePlayerColor(),5);
         Book b=run.book();
@@ -314,12 +464,8 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             v.pair("Buy  " + money(ask(c,r)),"buy","Sell  " + money(bid(c,r)),"sell");
             v.line("Review before settlement. Brokerage " + percent(r.fee/100d) + " per side.");
         }
-        if (c.count>1) {
-            History chart = new History(c);
-            v.heading("Last " + c.count + " closes");
-            v.t.addCustom(v.panel.createCustomPanel(v.w,74,chart),5);
-            v.field("Low / high",money(chart.low)+" / "+money(chart.high));
-        }
+        v.heading("Price history");
+        chart(v,c.count,c::close,"cr");
         if (c.held>0 || c.dividends>0 || c.realized!=0) {
             v.heading("Your investment");
             if (c.held>0) v.field("Average cost",money(Math.round((double)c.cost/c.held)));
@@ -354,7 +500,7 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             v.field("Reserve cushion",signed(c.cash-c.reserve),change(c.cash-c.reserve));
             v.field("Since listing",percent(100d*(c.quote-c.spec.price)/c.spec.price));
             if (c.reportMonths>0) {
-                v.line("Quarter ending "+date(c.reportDay-1)+" ("+c.reportMonths+" monthly closes)");
+                v.line("Quarter ending "+date(c.reportDay-1)+" ("+monthlyCloses(c.reportMonths)+")");
                 v.field("Sales",money(c.reportSales));
                 v.field("Profit",signed(c.reportSales-c.reportCost));
                 v.field("Distributed",money(c.reportPool));
@@ -378,9 +524,9 @@ public final class ExchangeIntel extends BaseIntelPlugin {
     private void projects(View v, Book b) {
         v.title("Capital projects");
         v.line("Existing holders receive a fixed allocation when a project is announced. Select a company to subscribe.");
-        v.field("Listings",range(b));
-        pageButtons(v,b);
-        for (Company c : visible(b)) {
+        v.field("Listings",range());
+        pageButtons(v);
+        for (Company c : visible()) {
             v.button(c.spec.ticker + "   " + c.spec.project,"pick:"+c.spec.id);
             if (c.offer!=null) v.line("Closes " + date(c.offer.deadline) + ". Reserved " + c.offer.subscribed + " of " + c.offer.entitlement);
             else if (c.buildDays>0) v.line(c.buildDays+" operating days remaining");
@@ -487,6 +633,32 @@ public final class ExchangeIntel extends BaseIntelPlugin {
         }
         return lo;
     }
+    private void resetScreen() {
+        query=industry="";
+        filter=Filter.ALL;
+        sort=Sort.LISTED;
+        descending=false;
+        listingPage=0;
+    }
+    private String nextIndustry(Book b) {
+        TreeSet<String> keys=new TreeSet<>();
+        for (Company c:b.stocks.values()) keys.add(MarketData.industry(c));
+        String next=keys.higher(industry);
+        return next==null ? "" : next;
+    }
+    private void updateAlert(Campaign run,String cmd) {
+        boolean above=cmd.endsWith("High");
+        long value=0;
+        if (!cmd.startsWith("clear")) {
+            String text=targetBox.getText().trim();
+            require(text.matches("[0-9]{1,10}([.][0-9]{1,2})?"),"Enter credits with up to two decimal places.");
+            value=new java.math.BigDecimal(text).movePointRight(2).longValueExact();
+            require(value>0,"Enter a positive price.");
+        }
+        long price=value;
+        run.command(version,draft->priceAlert(draft,draft.stocks.get(selected),above,price));
+        message=price==0 ? "Alert cleared." : "Closing price alert set at "+money(price)+" cr.";
+    }
     @Override public void buttonPressConfirmed(Object id,IntelUIAPI ui) {
         if (!(id instanceof String cmd)) return;
         Campaign run=Campaign.current();
@@ -500,20 +672,38 @@ public final class ExchangeIntel extends BaseIntelPlugin {
             } else {
                 proposed=null; ticket=null;
                 Company c=run.book().stocks.get(selected);
+                if (searchBox!=null) query=searchBox.getText().strip();
                 if (cmd.startsWith("pick:")) {
-                    selected=cmd.substring(5); page="company"; amount=100;
-                    int index=0;
-                    for (String key : run.book().stocks.keySet()) {
-                        if (key.equals(selected)) break;
-                        index++;
+                    selected=cmd.substring(5);
+                    if (!"projects".equals(page)) {
+                        int index=rows.indexOf(run.book().stocks.get(selected));
+                        if (index>=0) listingPage=index/PAGE_SIZE;
                     }
-                    listingPage=index/PAGE_SIZE;
+                    page="company";
+                    amount=100;
                 }
                 else if (cmd.equals("prevPage") || cmd.equals("nextPage")) {
-                    int pages=(run.book().stocks.size()+PAGE_SIZE-1)/PAGE_SIZE;
-                    listingPage=Math.floorMod(listingPage+(cmd.equals("nextPage")?1:-1),pages);
-                    if (!"projects".equals(page)) page="board";
+                    int pages=Math.max(1,(rows.size()+PAGE_SIZE-1)/PAGE_SIZE);
+                    setRowPage(Math.floorMod(rowPage()+(cmd.equals("nextPage")?1:-1),pages));
                 }
+                else if (cmd.equals("search")) listingPage=0;
+                else if (cmd.equals("reset")) resetScreen();
+                else if (cmd.equals("filter")) {
+                    filter=Filter.values()[(filter.ordinal()+1)%Filter.values().length];
+                    listingPage=0;
+                } else if (cmd.equals("sort")) {
+                    sort=Sort.values()[(sort.ordinal()+1)%Sort.values().length];
+                    listingPage=0;
+                } else if (cmd.equals("direction")) { descending=!descending; listingPage=0; }
+                else if (cmd.equals("industry")) { industry=nextIndustry(run.book()); listingPage=0; }
+                else if (cmd.startsWith("span:")) span=number(cmd);
+                else if (cmd.startsWith("index:")) indexKey=cmd.substring(6);
+                else if (cmd.equals("browseIndex")) { resetScreen(); industry=indexKey; page="board"; }
+                else if (cmd.equals("plotValue") || cmd.equals("plotReturn")) plotHoldings=cmd.equals("plotValue");
+                else if (cmd.equals("watchToggle")) {
+                    run.command(version,draft->watch(draft,draft.stocks.get(selected)));
+                    message=c.watched ? "Removed from watched companies. Any alerts remain active." : "Added to watchlist.";
+                } else if (Set.of("alertHigh","alertLow","clearHigh","clearLow").contains(cmd)) updateAlert(run,cmd);
                 else if (cmd.equals("toggleLocal")) {
                     int before=run.localCount();
                     run.setAutoListings(version,!run.autoListings());
@@ -527,7 +717,8 @@ public final class ExchangeIntel extends BaseIntelPlugin {
                     require(n>0,"No eligible shares at this price.");
                     amount=n;
                 } else if (cmd.equals("cancel") || cmd.equals("refresh")) { /* redraw */ }
-                else if (Set.of("board","portfolio","ledger","news","projects","charters","locals").contains(cmd)) page=cmd;
+                else if (Set.of("board","portfolio","ledger","news","projects","charters","locals",
+                        "company","research","watch","indices").contains(cmd)) page=cmd;
                 else {
                     require(run.ready() && version==run.book().revision,"Refresh the exchange before trading.");
                     previewVersion=version;

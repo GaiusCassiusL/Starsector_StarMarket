@@ -12,6 +12,7 @@ public class Bench {
         for (int n : new int[]{8,32,48,64,150,500}) run(n);
         admissions();
         CampaignBench.measure();
+        Replay.verify();
     }
     static Book roster(int n) {
         Book b=Tests.start();

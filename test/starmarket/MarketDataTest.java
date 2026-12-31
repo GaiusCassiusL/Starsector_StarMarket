@@ -1,0 +1,128 @@
+package starmarket;
+
+import java.util.*;
+import starmarket.model.*;
+import static starmarket.Tests.*;
+import static starmarket.model.Book.*;
+import static starmarket.model.Exchange.*;
+import static starmarket.model.MarketData.*;
+
+final class MarketDataTest {
+    private static void indicesAndPortfolio() {
+        Book b=start();
+        b.stocks.keySet().retainAll(Set.of("apc","ipg"));
+        Company a=b.stocks.get("apc"), z=b.stocks.get("ipg");
+        Rules r=config.rules;
+        trade(b,a,quote(a,r,true,100),r,5000000);
+        long before=a.quote, second=z.quote;
+        var inputs=signals(b);
+        inputs.get("apc").disrupted=true;
+        Simulation.advance(b,r,inputs,b.day+1);
+        Series market=b.indices.get(SECTOR), oil=b.indices.get(industry(a));
+        check(market.members==2 && market.at(1)==100000 && oil.members==1,"sector index base and constituents");
+        check(market.at(0)==Math.round(50000*(a.quote/(double)before+z.quote/(double)second))
+            && oil.at(0)==Math.round(100000*a.quote/(double)before),"equal weighting");
+        check(b.holdings.at(0)==a.held*bid(a,r) && b.performance.at(0)==paper(a,r),"marked value excludes contributions");
+        inputs.get("ipg").missing=true;
+        long old=market.at(0);
+        before=a.quote;
+        Simulation.advance(b,r,inputs,b.day+1);
+        check(market.members==1 && market.at(0)==Math.round(old*(double)a.quote/before),
+                "suspension avoids constituent jump");
+        old=market.at(0);
+        trade(b,a,quote(a,r,false,100),r,5000000);
+        inputs.get("apc").missing=true;
+        Simulation.advance(b,r,inputs,b.day+1);
+        check(market.at(0)==old && market.members==0 && b.performance.at(0)==a.realized &&
+                b.holdings.at(0)==0,"flat inactive index, realized return survives sale");
+        Book copy=b.snapshot();
+        copy.performance.record(1);
+        copy.indices.get(SECTOR).record(2);
+        copy.stocks.get("apc").dispatches.clear();
+        check(market.at(0)==old && b.performance.at(0)==a.realized && !a.dispatches.isEmpty(),"isolated research draft");
+        Simulation.advance(b,r,signals(b),b.day+180);
+        check(b.performance.count==90 && b.holdings.count==90 && market.count==90,"bounded history");
+        check(b.performance.at(89)==a.realized,"ring ordering");
+    }
+    private static void annual() {
+        Book b=start();
+        Company a=b.stocks.get("apc");
+        a.nextOffer=Long.MAX_VALUE;
+        a.held=1000;
+        var inputs=signals(b);
+        long begin=b.day;
+        Simulation.advance(b,config.rules,inputs,begin+365);
+        check(a.yearMonths==0 && a.annualMonths==12 && a.annualDay==b.day,"cycle boundary");
+        check(a.annualSales==12*a.spec.revenue && a.annualCost==12*a.spec.expenses &&
+                a.annualPool==12*6000000 && a.dividends==720000,"annual income and dividends");
+        check(b.performance.at(0)==paper(a,config.rules)+a.dividends,"portfolio includes distributions");
+        Simulation.advance(b,config.rules,inputs,b.day+31);
+        inputs.get("apc").missing=true;
+        Simulation.advance(b,config.rules,inputs,begin+730);
+        check(a.annualMonths==1 && a.annualSales==a.spec.revenue && a.yearMonths==0,"unavailable December closes year");
+    }
+    private static void alertsAndScreen() {
+        Book b=start();
+        Company a=b.stocks.get("apc");
+        watch(b,a);
+        check(a.watched,"watch");
+        watch(b,a);
+        rejects(()->priceAlert(b,a,true,a.quote));
+        rejects(()->priceAlert(b,a,false,a.quote+1));
+        priceAlert(b,a,false,a.quote-1);
+        priceAlert(b,a,true,a.quote+500);
+        check(a.watched,"alert adds watch");
+        var inputs=signals(b);
+        inputs.get("apc").disrupted=true;
+        Simulation.advance(b,config.rules,inputs,b.day+1);
+        check(b.alertCount==1 && a.alertBelow==0 && a.alertAbove>0 && b.alerts.get(0).contains("APC"),"one-shot lower alert");
+        var serializer=serializer();
+        Book saved=(Book)serializer.fromXML(serializer.toXML(b));
+        Company s=saved.stocks.get("apc");
+        check(s.watched && s.alertAbove>0 && s.dispatches.equals(a.dispatches),"watch and company news persist");
+        Simulation.advance(saved,config.rules,inputs,saved.day+15);
+        check(saved.alertCount==1,"reload does not duplicate alerts");
+        priceAlert(saved,s,true,0);
+        check(s.alertAbove==0,"clear target");
+        s.quote=100; // Strong mean reversion hits the 8% daily movement limit.
+        priceAlert(saved,s,true,108);
+        Simulation.advance(saved,config.rules,signals(saved),saved.day+1);
+        check(saved.alertCount==2 && s.alertAbove==0 && saved.alerts.get(0).contains("upper target"),
+                "upper target fires on equality");
+        for (int i=0;i<60;i++) saved.alert(s,"test "+i);
+        check(saved.alerts.size()==32 && s.dispatches.size()==16 && s.dispatches.get(0).endsWith("test 59"),"bounded company news");
+        check(screen(b," ASKONIA ",Filter.WATCHED,"fuelprod",Sort.SYMBOL,false).equals(List.of(a)),"combined search");
+        check(screen(b,"unknown-ticker",Filter.ACTIVE,"",Sort.PRICE,true).isEmpty(),"empty search");
+        check(screen(b,"",Filter.ALL,"spaceport",Sort.SYMBOL,false).stream()
+                .anyMatch(c->c.spec.industry.equals("megaport")),"port index and screen share membership");
+        a.held=40;
+        check(screen(b,"sindria",Filter.OWNED,"",Sort.STAKE,false).equals(List.of(a)),"market search");
+        List<Company> sorted=screen(b,"",Filter.ALL,"",Sort.PRICE,true);
+        for(int i=1;i<sorted.size();i++) check(sorted.get(i-1).quote>=sorted.get(i).quote,"reverse sort");
+        a.count=a.cursor=0;
+        for(long price:new long[]{100,110,99}) { a.quote=price; a.recordClose(); }
+        check(Math.abs(risk(a).volatility()-10)<1e-6 && Math.abs(risk(a).drawdown()-10)<1e-6,"volatility and drawdown");
+    }
+    private static void upgrade() {
+        Book old=start();
+        Company c=old.stocks.get("apc");
+        Simulation.advance(old,config.rules,signals(old),old.day+31);
+        old.schema=6;
+        old.holdings=old.performance=null;
+        old.indices=null; old.alerts=null;
+        c.dispatches=null;
+        long cash=old.wallet, quote=c.quote;
+        old.migrate();
+        check(c.yearSales==c.quarterSales && c.yearMonths==1 && c.annualMonths==0,"partial year on upgrade");
+        check(c.dispatches.isEmpty() && old.holdings.count==0 && old.indices.isEmpty() &&
+                old.wallet==cash && c.quote==quote,"no invented history or financial changes");
+        Simulation.advance(old,config.rules,signals(old),old.day+1);
+        check(old.performance.count==1 && old.indices.get(SECTOR).count==2,"tracking after upgrade");
+    }
+    static void verify() {
+        indicesAndPortfolio();
+        annual();
+        alertsAndScreen();
+        upgrade();
+    }
+}

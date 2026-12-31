@@ -23,6 +23,20 @@ public final class Exchange {
     }
     public static long paper(Company c, Rules r) { return bid(c,r) * c.held - c.cost; }
 
+    public static void watch(Book b,Company c) {
+        c.watched=!c.watched;
+        b.revision++;
+    }
+    public static void priceAlert(Book b,Company c,boolean above,long price) {
+        require(price==0 || (!c.suspended() && price>=10 && price<=100000000000L &&
+                (above ? price>c.quote : price<c.quote)),
+                above ? "Set a target above the current close." : "Set a target below the current close.");
+        if (above) c.alertAbove=price;
+        else c.alertBelow=price;
+        if (price!=0) c.watched=true;
+        b.revision++;
+    }
+
     public record Ticket(boolean buy, int quantity, long unit, long fee, long transfer, long costOut) {}
     public static Ticket quote(Company c, Rules rules, boolean buy, int n) {
         require(!c.suspended(), "Trading suspended.");
@@ -136,6 +150,7 @@ public final class Exchange {
         c.cost = CHARTER_COST;
         transfer(b,-CHARTER_COST,fleet);
         b.stocks.put(id,c);
+        b.dispatch(c,"Freight charter founded at "+name+".");
         b.entry(s.ticker + "   Founded " + s.name + " for 700,000 cr");
         b.revision++;
     }

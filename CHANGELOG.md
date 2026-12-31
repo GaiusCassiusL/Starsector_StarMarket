@@ -1,5 +1,15 @@
 # Sector Exchange release notes
 
+## 1.2.0
+
+- Inspect 7, 30 and 90 closing prices and hover to read a single point.
+- Compare the Sector composite and industry price indices. Browse the companies behind an industry.
+- Track daily holdings value and cumulative returns at bid.
+- Watch companies, set one-shot upper and lower price alerts, and review triggered alerts.
+- Search listings and filter by industry, availability, ownership or watchlist. Sort by price, ticker, movement, stake or volatility.
+- Read company news, previous and current cycle statements, volatility, peak-to-trough declines and operating warnings.
+- Upgrade existing books to schema 7. Preserve holdings and price histories. New research histories start at upgrade, and annual accounting retains the open quarter's recorded statements.
+
 ## 1.1.2
 
 - Separate economy updates by date. A later recovery can no longer generate sales or dividends for an earlier outage. Unread companies go first if the next update interrupts a refresh.

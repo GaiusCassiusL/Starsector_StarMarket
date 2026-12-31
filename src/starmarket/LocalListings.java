@@ -56,7 +56,7 @@ final class LocalListings {
                 c.spec.ticker=availableTicker(old,reserved);
                 reserved.add(c.spec.ticker);
                 assigned.add(c.spec.ticker);
-                book.note(c.spec.name+"   Ticker changed from "+old+" to "+c.spec.ticker);
+                book.dispatch(c,c.spec.name+"   Ticker changed from "+old+" to "+c.spec.ticker);
             }
         }
     }
@@ -162,8 +162,9 @@ final class LocalListings {
                 continue;
             }
             if (s==null) continue;
-            b.stocks.put(s.id,new Company(s,b.day));
-            b.note(s.ticker+"   New local listing: "+s.name);
+            Company company=new Company(s,b.day);
+            b.stocks.put(s.id,company);
+            b.dispatch(company,"New local listing: "+s.name);
             added++;
         }
         return added;

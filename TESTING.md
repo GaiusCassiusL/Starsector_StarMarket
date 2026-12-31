@@ -1,4 +1,42 @@
-# Sector Exchange 1.1.2 verification
+# Sector Exchange 1.2.0 verification
+
+## Reproducible checks
+
+Run `./build.ps1 -Package -Bench` with Starsector 0.98.5a-RC10 installed. The suite passed 5,292 checks per configuration on bundled Java 17.0.10, Java 28-beta with the game serializer and Java 28-beta with Mikohime XStream 1.4.21. The archive check verified all seven files. The game profiles, frame sampler and temporary test driver used below are excluded.
+
+- The benchmark replays 1,095 days with 48 companies, outages, shortages, rights subscriptions and ten serialization round trips. Synchronous and background results matched down to the serialized financial state. The run recorded 96 completed projects, 62,959.67 cr in dividends and 60,891.50 cr after subscriptions.
+- Tests cover equal-weight indices during suspensions, realized returns after selling, chart selection and negative values, filters and ordering, risk calculations, annual rollover, single-use alerts, migration and bounded histories.
+- In three 90-day trials with 48 companies, the 95th percentile of the busiest daily campaign-thread call was 35.9, 37.6 and 39.1 µs with the worker, and 39.4, 43.7 and 70.7 µs in synchronous mode. Both modes produced identical credits and books at 8, 32, 48 and 64 companies. Discovering four companies from 500 synthetic markets took 76.0 µs at the 95th percentile. These tests use simulated market lookups and exclude rendering.
+
+## Upgrade checks
+
+A separate test created a 152-day book with the 1.1.2 JAR and loaded it with 1.2.0. It kept 1,000 APC shares, 100,751.25 cr of cost, 2,800.78 cr of dividends, the wallet and price history. The open quarter supplied two months of annual data. The upgraded book settled the next day and survived another save and load.
+
+The older 1.1.0 missing-month fixture still reported 1.6 million cr for May and June. A 40-company 1.1.1 campaign extract retained all holdings, costs, dividends and closing prices after migration. This check used the saved exchange XML with game aliases expanded. New index and portfolio histories started empty.
+
+## Live campaign
+
+The three frame comparisons used the same copied campaign, 326 enabled mods before adding test components, Java 28-beta with Mikohime and a 1280 × 720 window. These measurements preceded the final sidebar navigation and statement wording adjustments. The sampler skipped the first 150 unpaused intervals and recorded five blocks of 600 frames each. Each cell is the median across the five block percentiles in milliseconds. Smaller values mean shorter intervals.
+
+| Configuration | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| Exchange disabled | 6.851 | 10.532 | 20.009 |
+| 1.1.2 | 6.822 | 10.864 | 19.752 |
+| 1.2.0 | 7.064 | 10.585 | 22.123 |
+
+These are short single-session samples from the same starting location. Other mods, rendering, background activity and campaign events can affect the results. They cannot establish a fixed frame cost or guarantee performance elsewhere.
+
+After the frame samples, a temporary driver in the loaded game advanced an independent exchange clock by 1,095 days with live market reads, a separate account and automatic discovery enabled. The surrounding sector progressed only several days. Both versions finished in 2,670 driver frames with 48 issuers, 36 payments, 1,210 APC shares after two subscriptions, two completed APC projects and 42,461.19 cr in APC dividends. Routine observation passes peaked at eight company reads per frame. The highest logged sample, apply and model times across the 36 reporting intervals were 254, 104 and 589 µs in 1.1.2 and 252, 57 and 529 µs in 1.2.0. Initial loading, explicit saves and listing discovery can do additional work.
+
+In the modded 1.2.0 campaign, the chart crosshair displayed a historical close, the fuel index opened four listings, a search narrowed those to one and the watchlist displayed the newly configured upper price alert.
+
+### In-game save and reload on Java 17
+
+With only Sector Exchange enabled, the game loaded a separate 40-company 1.1.1 test campaign. After two days, the 90-close view showed all 71 available KZM prices and the current cycle included the one recorded month. A quicksave kept 110 KZM shares and 100 MAF shares at a combined cost of 23,531.73 cr. The saved schema 7 book included two portfolio points, ten index series and the watched KZM position.
+
+A fresh game process running the final package reloaded that save. The watchlist, both positions, 241.91 cr in dividends and the two-point return chart matched. Opening a company kept the filtered holdings in descending order in the sidebar. Capital projects still displayed the full roster.
+
+# Sector Exchange 1.1.2 verification archive
 
 Run `./build.ps1 -Package -Bench` against Starsector 0.98.5a-RC10. The 1.1.2 build passed **5,225 checks per configuration** on Java 17.0.10, Java 28-beta with the game serializer, and Java 28-beta with Mikohime XStream 1.4.21. The package check verified the seven files in the ZIP.
 
@@ -8,7 +46,7 @@ Run `./build.ps1 -Package -Bench` against Starsector 0.98.5a-RC10. The 1.1.2 bui
 - An order for 100 APC shares failed during a partial refresh, while suspended and after an unannounced market removal. The fleet retained its 450,000 cr. The order succeeded after recovery.
 - With automatic listings enabled, both modes admitted four companies on days 0, 30 and 60 without any idle frames after settlement. Changing market enumeration order produced identical serialized books. A separate test saved and resumed a 60-day backlog spanning two reviews.
 - Migrating a test save generated by 1.1.0 with missed closes in February, March and April reduced the erroneous 2.4 million cr Q2 sales report to 1.6 million cr for May and June. The suite tests both schema 4 and schema 5, intact quarters and new listings.
-- An offline round trip of the exchange data from a 40-company 1.1.1 test campaign preserved every field except the schema number. This used a copy of the saved exchange data with game XML aliases expanded for the test serializer. The 1.1.2 checks did not launch the game.
+- An offline round trip of the exchange data from a 40-company 1.1.1 test campaign preserved every field except the schema number. This used a copy of the saved exchange data with game XML aliases expanded for the test serializer. The original 1.1.2 checks were offline. The later live comparison appears above.
 
 ## Performance
 
