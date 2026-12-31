@@ -56,7 +56,7 @@ final class LocalListings {
                 c.spec.ticker=availableTicker(old,reserved);
                 reserved.add(c.spec.ticker);
                 assigned.add(c.spec.ticker);
-                book.note(c.spec.name+"   Ticker changed from "+old+" to "+c.spec.ticker);
+                book.dispatch(c,c.spec.name+"   Ticker changed from "+old+" to "+c.spec.ticker);
             }
         }
     }
@@ -73,7 +73,7 @@ final class LocalListings {
     private static Spec inspect(MarketAPI m, Book b) {
         if (m == null || !m.isInEconomy() || m.isHidden() || m.isPlayerOwned() ||
             m.isPlanetConditionMarketOnly() || m.getSize()<3 || m.getSize()>12 ||
-            m.getId()==null || m.getId().isBlank() || m.getName()==null || m.getName().isBlank() ||
+            m.getId()==null || m.getId().isBlank() ||
             m.getFactionId()==null || m.getFactionId().isBlank()) return null;
         Set<String> used = new HashSet<>();
         for (Company c : b.stocks.values()) if (m.getId().equals(c.spec.market)) {
@@ -108,10 +108,11 @@ final class LocalListings {
         s.industry=family(sector);
         s.commodity=product;
         s.project=type.project;
-        s.name=m.getName()+" "+type.name;
-        s.description="Local producer of "+product.replace('_',' ')+" at "+m.getName()+
+        String name=Campaign.marketName(m);
+        s.name=name+" "+type.name;
+        s.description="Local producer of "+product.replace('_',' ')+" at "+name+
                       ". Earnings depend on the "+sector.replace('_',' ')+" industry.";
-        String stem=m.getName().toUpperCase(Locale.ROOT).replaceAll("[^A-Z]","")+"EX";
+        String stem=name.toUpperCase(Locale.ROOT).replaceAll("[^A-Z]","")+"EX";
         String prefix=stem.substring(0,2)+type.code;
         Set<String> taken=new HashSet<>();
         for (Company c : b.stocks.values()) taken.add(c.spec.ticker);
@@ -162,8 +163,9 @@ final class LocalListings {
                 continue;
             }
             if (s==null) continue;
-            b.stocks.put(s.id,new Company(s,b.day));
-            b.note(s.ticker+"   New local listing: "+s.name);
+            Company company=new Company(s,b.day);
+            b.stocks.put(s.id,company);
+            b.dispatch(company,"New local listing: "+s.name);
             added++;
         }
         return added;

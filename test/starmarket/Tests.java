@@ -157,6 +157,61 @@ public class Tests {
         Simulation.advance(partial,r,input,START+31);
         check(Math.abs(p.lastDividend-60000d/31)<1,"partial month accrual");
     }
+    static void dividendPrecision() {
+        Book b=start();
+        Rules r=config.rules;
+        var inputs=signals(b);
+        Simulation.advance(b,r,inputs,START+31);
+        Company eve=b.stocks.get("eve");
+        trade(b,eve,quote(eve,r,true,10),r,5000000);
+        long cash=b.wallet;
+        Simulation.advance(b,r,inputs,START+59);
+        check(eve.lastDividend==791 && eve.dividendRemainder*3==eve.dividendScale*2,
+                "carry exactly two thirds of a cent");
+        var xml=serializer();
+        b=(Book)xml.fromXML(xml.toXML(b));
+        b.migrate();
+        eve=b.stocks.get("eve");
+        Simulation.advance(b,r,inputs,START+120);
+        check(eve.lastDividend==792 && eve.dividends==2375 && b.wallet==cash+2375 &&
+                eve.dividendRemainder==0,"three equal payouts after reload deliver every cent");
+        trade(b,eve,quote(eve,r,false,10),r,5000000);
+        Simulation.advance(b,r,inputs,b.day+365);
+        check(eve.dividends==2375 && b.performance.at(0)==eve.realized+2375,"correct return after exit");
+
+        // Force relatively prime share counts before and after an offer.
+        Book rights=new Book(1,START);
+        Spec spec=eve.spec.copy();
+        spec.shares=101;
+        spec.liquidity=10;
+        spec.locked=0;
+        Company c=new Company(spec,START);
+        rights.stocks.put(spec.id,c);
+        c.nextOffer=Long.MAX_VALUE;
+        c.held=10;
+        Simulation.advance(rights,r,inputs,START+31);
+        long first=c.distributed;
+        Simulation.openOffer(rights,c,false);
+        Simulation.advance(rights,r,inputs,START+59);
+        long expected=(first*111+c.distributed*101)*10;
+        check(c.shares==111 && c.dividendScale==101*111 &&
+                c.dividends*c.dividendScale+c.dividendRemainder==expected,"carry across dilution");
+
+        Book legacy=start();
+        legacy.schema=7;
+        Company old=legacy.stocks.get("eve");
+        old.shares=52800;
+        old.dividends=2374;
+        old.residual=.9999999999998863;
+        Company partial=legacy.stocks.get("apc");
+        partial.residual=.375;
+        legacy.migrate();
+        legacy.migrate();
+        check(legacy.schema==SCHEMA && legacy.wallet==1 && old.dividends==2375 &&
+                old.dividendRemainder==0 && legacy.ledger.size()==1,"correct a stranded cent once after sale");
+        check(partial.dividendRemainder*8==partial.dividendScale*3 && partial.dividends==0,
+                "preserve real fractional cents on upgrade");
+    }
     static void weightedCost() {
         Book b=start();
         Company c=b.stocks.get("ipg");
@@ -399,10 +454,14 @@ public class Tests {
         config=load();
         check(config.errors.isEmpty() && config.definitions.size()==32,config.errors.toString());
         verifyMarkets(args[0]);
-        accounting(); cutoff(); scenarios(); replayYear(); capital(); dilution(); ownership(); persistence(); stress();
+        accounting(); cutoff(); dividendPrecision(); scenarios(); replayYear(); capital(); dilution(); ownership(); persistence(); stress();
         CampaignTest.verify();
         LocalListingsTest.verify();
         RegressionTest.verify();
+        MarketDataTest.verify();
+        starmarket.ui.HistoryTest.verify();
+        IntelTest.verify();
+        CommandTest.verify();
         System.out.println("PASS Java "+System.getProperty("java.version")+" / "+checks+" checks");
     }
 }

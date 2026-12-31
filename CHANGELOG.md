@@ -1,5 +1,26 @@
 # Sector Exchange release notes
 
+## 1.3.0
+
+This release includes the features and fixes from the 1.2.0 test builds for Starsector 0.98.5a-RC10. It keeps the final test build's save format.
+
+- Open the exchange from Command with AshLib enabled. Without AshLib, or with `useCommandTab` disabled, open it from Intel. Both views share the same portfolio and order checks.
+- Preserve the current day's market readings and the priority of unread companies across reloads. A change in live availability can affect new orders without changing an earlier subscription outcome or dividend.
+- Keep other colonies available when one colony cannot be checked. Cancel an unreadable charter preview before charging the player.
+- Inspect 7, 30 and 90 closing prices and hover to read a single point.
+- Compare the Sector composite and industry price indices. Browse the companies behind an industry.
+- Track daily holdings value and cumulative returns at bid.
+- Watch companies, set one-shot upper and lower price alerts, and review triggered alerts.
+- Search listings and filter by industry, availability, ownership or watchlist. Sort by price, ticker, movement, stake or volatility.
+- Read company news, previous and current cycle statements, volatility, peak-to-trough declines and operating warnings.
+- Keep the exchange running if an alert or payment message fails to display. Repeated updates on one date preserve the refresh order.
+- Exclude private charters from public indices until a successful IPO. Search by faction and commodity display names. Put unavailable daily changes and volatility estimates last in either sort direction.
+- Start a charter's public chart and rankings at flotation. Hide its order ticket until the IPO succeeds. Wait for a fresh close before ranking a stock after a suspension.
+- Validate the colony and its operating data before investing 700,000 cr in a new charter. Use market IDs for missing display names in charter screens and local listings.
+- Continue paying earned dividends during suspensions. Adjust portfolio values without recording an extra trading close or qualifying a stock for volatility rankings early.
+- Use fallback labels when a display name fails to load so that trading, earnings and dividends continue.
+- Upgrade existing books to schema 9. Carry fractional dividends exactly across share issues and correct cents left unpaid by earlier rounding. Preserve holdings and price histories. When upgrading from 1.1.x, new research histories start at upgrade and annual accounting retains the open quarter's recorded statements.
+
 ## 1.1.2
 
 - Separate economy updates by date. A later recovery can no longer generate sales or dividends for an earlier outage. Unread companies go first if the next update interrupts a refresh.

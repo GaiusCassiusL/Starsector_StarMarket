@@ -17,7 +17,8 @@ final class CampaignTest extends Campaign.Host {
     private final Map<String,Object> store = new HashMap<>();
     private final MutableValue cash = new MutableValue(2_000_000);
     private LocalDate date = LocalDate.of(206,12,30);
-    private boolean paused, blockade, failWrite;
+    private boolean paused, blockade, failWrite, failNotifications;
+    private int alerts, payments;
     private GameState state=GameState.CAMPAIGN;
     private int reads;
     private Campaign run;
@@ -33,12 +34,23 @@ final class CampaignTest extends Campaign.Host {
         if (failWrite) throw new IllegalArgumentException("Simulated commit failure");
         store.put(StarMarketPlugin.KEY,b);
     }
-    void notifyPayment(long amount) { guard(); }
+    void notifyPayment(long amount) {
+        guard();
+        payments++;
+        if (failNotifications) throw new IllegalStateException("Payment UI unavailable");
+    }
+    void notifyAlert(String message) {
+        guard();
+        alerts++;
+        if (failNotifications) throw new IllegalStateException("Alert UI unavailable");
+    }
     Book.Signal read(Book.Spec s,Map<String,MarketAPI> markets) {
         guard();
         reads++;
         Book.Signal input=new Book.Signal();
         input.location="Sindria";
+        input.factionName="Example Faction";
+        input.commodityName="Example Product";
         input.size=input.supply=7;
         input.disrupted=blockade;
         return input;
@@ -98,10 +110,14 @@ final class CampaignTest extends Campaign.Host {
         rejects(()->run.command(run.book().revision,draft->{}));
         XStream xml=serializer();
         String saved=xml.toXML(store.get(StarMarketPlugin.KEY));
+        check(!saved.contains("Example Faction") && !saved.contains("Example Product"),"display names stay out of saves");
         run.dispose();
         Book restored=(Book)xml.fromXML(saved);
         run=new Campaign(cfg,restored,this);
         flush();
+        Book.Signal live=run.book().observations.get("apc");
+        check("Example Faction".equals(live.factionName) && "Example Product".equals(live.commodityName),
+                "restore display names while replaying saved inputs");
         check(run.book().day==date.toEpochDay() && run.book().pending.isEmpty(),"pending replay");
         long after=run.book().stocks.get("apc").dividends;
         check(run.fleet()+run.book().wallet==200000000+ticket.transfer()+after,"no duplicate settlement after reload");
@@ -164,6 +180,33 @@ final class CampaignTest extends Campaign.Host {
         run.advance(1);
         check(run.isDone() && committed==run.fleet(),"retired campaign cannot publish");
     }
+    private void notificationFailures(boolean background) throws Exception {
+        Config cfg=load();
+        cfg.rules.background=background;
+        Book b=new Book(41,day());
+        Book.Company c=new Book.Company(cfg.definitions.get("apc"),day());
+        b.stocks.put("apc",c);
+        c.held=200;
+        c.quote=100;
+        priceAlert(b,c,true,108);
+        failNotifications=true;
+        run=new Campaign(cfg,b,this);
+        try {
+            long before=run.fleet();
+            date=date.plusDays(2);
+            flush();
+            long earned=run.book().stocks.get("apc").dividends;
+            check(alerts==1 && payments==1 && run.book().alertCount==1 && earned>0,
+                    "independent notifications after settlement");
+            date=date.plusDays(1);
+            flush();
+            var sync=Campaign.class.getDeclaredField("sync");
+            sync.setAccessible(true);
+            check(sync.getBoolean(run)!=background && run.ready(),"UI failure preserves execution mode");
+            check(run.fleet()+run.book().wallet==before+earned && alerts==1 && payments==1,
+                    "notification failures never replay credits or alerts");
+        } finally { run.dispose(); }
+    }
     private void missingDefinition() throws Exception {
         Config cfg=load();
         Book b=new Book(8,day());
@@ -196,6 +239,8 @@ final class CampaignTest extends Campaign.Host {
         log.addAppender(capture);
         try {
             new CampaignTest().failures();
+            new CampaignTest().notificationFailures(false);
+            new CampaignTest().notificationFailures(true);
             new CampaignTest().missingDefinition();
         } finally {
             log.removeAppender(capture);
@@ -204,6 +249,8 @@ final class CampaignTest extends Campaign.Host {
         }
         check(output.toString().contains("retrying on campaign thread") && output.toString().contains("suspended apc"),
               "actionable diagnostics for failure and missing content");
+        check(output.toString().contains("could not display alert") && output.toString().contains("could not display payment"),
+              "diagnostics for skipped notifications");
         long deadline=System.nanoTime()+2_000_000_000L;
         boolean alive;
         do {

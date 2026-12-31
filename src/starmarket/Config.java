@@ -9,9 +9,11 @@ public final class Config {
     public final Map<String,Spec> definitions = new LinkedHashMap<>();
     public final List<String> errors = new ArrayList<>();
     public final boolean dynamicCompanies;
+    public final boolean useCommandTab;
     public final int maxDynamicCompanies;
 
     public Config(JSONObject settings, JSONObject data) throws JSONException {
+        useCommandTab=settings.optBoolean("useCommandTab",true);
         dynamicCompanies = settings.optBoolean("dynamicCompanies", false);
         maxDynamicCompanies = settings.optInt("maxDynamicCompanies", 16);
         if (maxDynamicCompanies < 0 || maxDynamicCompanies > 32)

@@ -9,6 +9,7 @@ import static starmarket.model.Exchange.*;
 public final class Simulation {
     private Simulation() {}
     public static final int BATCH = 7;
+    static final int BUILD_DAYS = 90;
 
     public static void advance(Book b, Rules r, Map<String,Signal> inputs, long through) {
         while (b.day < through) {
@@ -16,6 +17,7 @@ public final class Simulation {
             boolean monthEnd = closing.getDayOfMonth() == closing.lengthOfMonth();
             boolean quarterEnd = monthEnd && closing.getMonthValue()%3==0;
             b.day++;
+            MarketData.begin(b);
             for (Company c : b.stocks.values()) {
                 if (b.day <= c.opened) continue;
                 Signal s = inputs.get(c.spec.id);
@@ -24,15 +26,20 @@ public final class Simulation {
                     // Null is a gap in a superseded observation pass. Never backfill
                     // it from a future signal or invent revenue for the missing days.
                     c.suspension = "Market or listing unavailable";
+                    c.awaitingClose=true;
                     if (c.offer != null && b.day >= c.offer.deadline) refund(b,c);
                     // A halt blocks trades and new business, not an already earned dividend.
                     if (monthEnd) settleMonth(b,c,closing.lengthOfMonth());
+                    c.previous=c.quote;
                 } else {
                     c.suspension = "";
                     step(b,c,s,r,monthEnd,closing.lengthOfMonth());
                 }
                 if (quarterEnd) closeQuarter(b,c);
+                if (quarterEnd && closing.getMonthValue()==12) closeYear(b,c);
+                MarketData.observe(b,c);
             }
+            MarketData.finish(b,r);
             b.revision++;
         }
     }
@@ -75,10 +82,12 @@ public final class Simulation {
         else if (s.access < .45) reason = "Restricted export access";
         else if (s.war) reason = "War raises transport risks";
         else reason = "Routine operations at " + s.location;
-        if (!reason.equals(c.reason) && c.count > 1) b.note(spec.ticker + "   " + reason);
+        if (!reason.equals(c.reason) && (c.count>1 || !reason.startsWith("Routine"))) b.dispatch(c,reason);
         c.reason = reason;
 
-        c.previous = c.quote;
+        // A distribution during a halt changes the mark, but the last trading
+        // close remains the comparison price when the listing reopens.
+        c.previous = c.awaitingClose && c.count>0 ? c.close(0) : c.quote;
         double normal = spec.revenue - spec.expenses;
         double earn = clamp((.74*c.earnings + .26*(sales-costs))/normal,-1,2.6);
         double assets = clamp((c.cash - c.initialCash() - c.arrears) / (double)(spec.price*spec.shares),-.42,.40);
@@ -90,13 +99,14 @@ public final class Simulation {
         double noise = shock * r.noise / 10000d;
         if (random(b,c,2) > .99) {
             noise += shock * .026;
-            b.note(spec.ticker + (shock > 0 ? "   New contract bids" : "   Insurers revise risk premium"));
+            b.dispatch(c,shock > 0 ? "New contract bids" : "Insurers revise risk premium");
         }
         double next = c.quote + (target-c.quote) * r.response/10000d + c.quote*noise;
         c.quote = Math.max(10,Math.round(clamp(next,.92*c.quote,1.08*c.quote)));
         if (monthEnd) settleMonth(b,c,length);
         projects(b,c,s,output);
         c.recordClose();
+        c.awaitingClose=false;
     }
 
     private static void closeQuarter(Book b, Company c) {
@@ -107,6 +117,16 @@ public final class Simulation {
         c.reportMonths=c.months;
         c.quarterSales=c.quarterCost=c.quarterPool=0;
         c.months=0;
+    }
+
+    private static void closeYear(Book b, Company c) {
+        c.annualSales=c.yearSales;
+        c.annualCost=c.yearCost;
+        c.annualPool=c.yearPool;
+        c.annualMonths=c.yearMonths;
+        c.annualDay=b.day;
+        c.yearSales=c.yearCost=c.yearPool=0;
+        c.yearMonths=0;
     }
 
     static void settleMonth(Book b, Company c, int length) {
@@ -127,31 +147,41 @@ public final class Simulation {
         c.quarterCost += c.expenses;
         c.quarterPool += c.distributed;
         c.months++;
-        double credit = c.distributed * (double)c.held / c.shares + c.residual;
-        c.lastDividend = (long)Math.floor(credit);
-        c.residual = credit - c.lastDividend;
+        c.yearSales+=c.revenue;
+        c.yearCost+=c.expenses;
+        c.yearPool+=c.distributed;
+        c.yearMonths++;
+        if (c.watched || c.held>0)
+            b.dispatch(c,"Monthly profit "+signed(c.profit())+" cr. Dividend pool "+money(c.distributed)+" cr.");
+        c.lastDividend = dividend(c);
         c.dividends = Math.addExact(c.dividends,c.lastDividend);
         b.wallet = Math.addExact(b.wallet,c.lastDividend);
         // Mark ex-dividend now. The lower cash balance feeds subsequent daily targets.
-        long before=c.quote;
         c.quote = Math.max(10,c.quote - Math.round(c.distributed/(double)c.shares));
-        if (c.suspended() && c.quote!=before) {
-            c.previous=before;
-            c.recordClose();
-        }
         if (c.held > 0) {
             b.entry(c.spec.ticker + "   Dividend " + signed(c.lastDividend) + " on " + c.held + " shares");
-            if (c.distributed == 0) b.note(c.spec.ticker + "   Dividend suspended: " +
+            if (c.distributed == 0) b.dispatch(c,"Dividend suspended: " +
                     (c.profit() <= 0 ? "operating loss" : "reserve requirement"));
         }
         if (!c.suspended() && c.motion != 0) {
             if (c.stake() >= (c.motion == 3 ? c.spec.controlStake : c.spec.boardStake)) {
                 c.policy = c.motion;
                 c.payout = switch(c.policy) { case 1 -> 75; case 2 -> 15; default -> c.spec.payout; };
-                b.note(c.spec.ticker + "   Board adopted " + POLICIES[c.policy]);
-            } else b.note(c.spec.ticker + "   Motion lapsed after share sale");
+                b.dispatch(c,"Board adopted " + POLICIES[c.policy]);
+            } else b.dispatch(c,"Motion lapsed after share sale");
             c.motion = 0;
         }
+    }
+
+    private static long dividend(Company c) {
+        if (c.held==0 || c.distributed==0) return 0;
+        long amount=Math.multiplyExact(c.distributed,c.held);
+        long cents=amount/c.shares, fraction=amount%c.shares;
+        if (fraction==0) return cents;
+        c.includeShareCount(c.shares);
+        long units=c.dividendRemainder+fraction*(c.dividendScale/c.shares);
+        c.dividendRemainder=units%c.dividendScale;
+        return cents+units/c.dividendScale;
     }
 
     private static void projects(Book b, Company c, Signal s, double output) {
@@ -159,7 +189,7 @@ public final class Simulation {
             if (!s.disrupted && !s.lost && --c.buildDays == 0) {
                 c.completed++;
                 c.projectBudget = 0;
-                b.note(c.spec.ticker + "   Online: " + c.spec.project);
+                b.dispatch(c,"Online: " + c.spec.project);
                 c.nextOffer = b.day + 120;
             }
         } else if (c.offer != null) {
@@ -184,14 +214,14 @@ public final class Simulation {
         o.deadline = b.day + 20;
         c.offer = o;
         c.attempts++;
-        b.note(c.spec.ticker + "   Subscriptions open for " + c.spec.project + " until " + date(o.deadline));
+        b.dispatch(c,"Subscriptions open for " + c.spec.project + " until " + date(o.deadline));
         b.revision++;
     }
     private static void refund(Book b, Company c) {
         long amount = c.escrow();
         b.wallet = Math.addExact(b.wallet,amount);
         if (amount > 0) b.entry(c.spec.ticker + "   Escrow returned " + money(amount));
-        b.note(c.spec.ticker + "   Funding withdrawn. Subscriptions refunded.");
+        b.dispatch(c,"Funding withdrawn. Subscriptions refunded.");
         c.offer = null;
         c.nextOffer = b.day+75;
     }
@@ -206,10 +236,13 @@ public final class Simulation {
         c.shares += o.quantity;
         // All proceeds are restricted construction capital. They never count as operating income.
         c.projectBudget = total;
-        c.buildDays = 90;
-        if (o.ipo) c.publicIssue = true;
+        c.buildDays = BUILD_DAYS;
+        if (o.ipo) {
+            c.publicIssue=true;
+            c.previous=c.quote;
+        }
         if (o.subscribed > 0) b.entry(c.spec.ticker + "   Issued " + o.subscribed + " shares for " + money(c.escrow()));
-        b.note(c.spec.ticker + "   Raised " + money(total) + " for " + c.spec.project);
+        b.dispatch(c,"Raised " + money(total) + " for " + c.spec.project);
         c.offer = null;
     }
     private static double clamp(double x,double low,double high) { return Math.max(low, Math.min(x,high)); }

@@ -8,6 +8,7 @@ import com.fs.starfarer.api.util.MutableValue;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import starmarket.model.*;
 import static starmarket.model.Book.*;
 import static starmarket.model.Exchange.*;
@@ -29,15 +30,17 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         final ArrayDeque<Spec> remaining = new ArrayDeque<>();
         final Map<String,MarketAPI> markets = new HashMap<>();
         final LinkedHashMap<String,Signal> next = new LinkedHashMap<>();
-        Sample(Book book, long since) {
+        Sample(Book book, long since, Set<String> order) {
             this.since=since;
-            for (Company c : book.stocks.values()) remaining.add(c.spec);
+            for (String id:order) remaining.add(book.stocks.get(id).spec);
         }
         Sample(Book book, long since, Sample interrupted) {
             this.since=since;
-            // Give unread issuers first turn during sustained fast-forward.
-            remaining.addAll(interrupted.remaining);
+            // Rotate only when an interval was sealed. A replacement tick on
+            // the same date must re-read the same priority group first.
+            if (since>interrupted.since) remaining.addAll(interrupted.remaining);
             for (String id : interrupted.next.keySet()) remaining.add(book.stocks.get(id).spec);
+            if (since<=interrupted.since) remaining.addAll(interrupted.remaining);
         }
     }
     boolean saving;
@@ -57,15 +60,30 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         sync = !rules.background;
         observed = book.pending.isEmpty() ? book.day : book.pending.get(book.pending.size()-1).through;
         LinkedHashMap<String,Signal> saved = book.observations;
-        refresh=new Sample(book,observed);
+        Set<String> order=book.stocks.keySet();
+        if (saved!=null) {
+            // An interrupted pass rotated unread companies to the front. Append new listings last.
+            order=new LinkedHashSet<>(saved.keySet());
+            order.retainAll(book.stocks.keySet());
+            order.addAll(book.stocks.keySet());
+        }
+        refresh=new Sample(book,observed,order);
         sample(Integer.MAX_VALUE);
         if (rules.diagnostics) Global.getLogger(getClass()).info("[StarMarket] Initial sample microseconds: " + maxSample/1000);
         maxSample = 0;
         if (saved != null) {
+            // Use the fresh sample for order eligibility and Intel only. Even a missing
+            // observation is a financial input, as it can determine a subscription refund.
+            book.liveAtLoad=observations;
+            book.observations=observations=new LinkedHashMap<>(book.liveAtLoad);
             for (var e : saved.entrySet()) {
-                Signal current = observations.get(e.getKey());
-                if (current != null && !current.missing && !e.getValue().missing)
-                    observations.put(e.getKey(),e.getValue());
+                Signal current = book.liveAtLoad.get(e.getKey());
+                Signal prior=e.getValue();
+                if (current!=null && prior!=null) {
+                    prior.factionName=current.factionName;
+                    prior.commodityName=current.commodityName;
+                    observations.put(e.getKey(),prior);
+                }
             }
         }
     }
@@ -77,6 +95,9 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
     public static long today() {
         CampaignClockAPI clock = Global.getSector().getClock();
         return LocalDate.of(clock.getCycle(),clock.getMonth(),clock.getDay()).toEpochDay();
+    }
+    public static String marketName(MarketAPI market) {
+        return Host.displayName(market.getId(),market::getName);
     }
     public Book book() { return book; }
     public int listingLimit() { return config.maxDynamicCompanies; }
@@ -132,12 +153,14 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         // Live MarketAPI objects already describe the new tick. Seal the old
         // interval before touching them again. Absent entries are unobserved,
         // never assumed to have operated at a later tick's production level.
-        if (refresh!=null && now>refresh.since) {
-            queueThrough(now,refresh.next);
-            refresh=new Sample(book,now,refresh);
+        if (refresh==null) {
+            queueThrough(now,observations);
+            // A second callback may replace even a completed pass on this date.
+            refresh=new Sample(book,now,observations.keySet());
         } else {
-            if (refresh==null) queueThrough(now,observations);
-            refresh=new Sample(book,now);
+            if (now>refresh.since) queueThrough(now,refresh.next);
+            else if (now==refresh.since && refresh.next.isEmpty()) return;
+            refresh=new Sample(book,now,refresh);
         }
     }
     void beforeSave() {
@@ -167,6 +190,19 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         void notifyPayment(long payout) {
             Global.getSector().getCampaignUI().addMessage("Sector Exchange: " + money(payout) + " cr in dividends or refunds.");
         }
+        void notifyAlert(String message) {
+            Global.getSector().getCampaignUI().addMessage("Price alert: "+message);
+        }
+        // Optional display text must never make a valid economic input unavailable.
+        static String displayName(String id,Supplier<String> lookup) {
+            try {
+                String name=lookup.get();
+                if (name!=null && !name.isBlank()) return name;
+            } catch (RuntimeException | LinkageError unavailable) {
+                // A mod's display name may be unavailable even when its data is valid.
+            }
+            return id.replace('_',' ');
+        }
         private static Industry industry(MarketAPI m,String id) {
             Industry i = m.getIndustry(id);
             if (i == null && id.equals("spaceport")) i = m.getIndustry("megaport");
@@ -189,12 +225,19 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
             SectorAPI sector = Global.getSector();
             Signal s = new Signal();
             MarketAPI m = markets.computeIfAbsent(d.market, id -> sector.getEconomy().getMarket(id));
-            if (m == null || !m.isInEconomy() || m.isHidden()
-                || sector.getFaction(d.faction)==null || Global.getSettings().getCommoditySpec(d.commodity)==null) {
+            if (m == null || !m.isInEconomy() || m.isHidden()) {
                 s.missing = true;
                 return s;
             }
-            s.location = m.getName();
+            FactionAPI faction=sector.getFaction(d.faction);
+            CommoditySpecAPI commodity=Global.getSettings().getCommoditySpec(d.commodity);
+            if (faction==null || commodity==null) {
+                s.missing = true;
+                return s;
+            }
+            s.location=displayName(d.market,m::getName);
+            s.factionName=displayName(d.faction,faction::getDisplayName);
+            s.commodityName=displayName(d.commodity,commodity::getName);
             s.size = m.getSize();
             s.stability = m.getStabilityValue();
             s.access = m.getAccessibilityMod().computeEffective(0);
@@ -229,7 +272,8 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
             s.missing = true;
             if (warned.add("read:"+spec.id)) Global.getLogger(getClass()).warn("StarMarket " + spec.id,ex);
         }
-        if (s.missing && warned.add(spec.id)) Global.getLogger(getClass()).warn("StarMarket suspended " + spec.id);
+        if (s.missing && book.stocks.containsKey(spec.id) && warned.add(spec.id))
+            Global.getLogger(getClass()).warn("StarMarket suspended " + spec.id);
         return s;
     }
 
@@ -245,6 +289,7 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         if (refresh.remaining.isEmpty()) {
             observations=refresh.next;
             book.observations=observations;
+            book.liveAtLoad=null;
             refresh=null;
             if (book.pending.isEmpty()) applySuspensions(book);
         }
@@ -252,8 +297,10 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
     }
     private static void applySuspensions(Book draft) {
         for (Company c : draft.stocks.values()) {
-            Signal live=draft.observations.get(c.spec.id);
-            if (live!=null) c.suspension=live.missing ? "Missing market, commodity or definition" : "";
+            Signal live=draft.currentSignal(c.spec.id);
+            if (live==null) continue;
+            if (live.missing) c.awaitingClose=true;
+            c.suspension=live.missing ? "Missing market, commodity or definition" : "";
         }
     }
     private void queueThrough(long through, LinkedHashMap<String,Signal> inputs) {
@@ -318,6 +365,14 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         worker.close();
         Global.getLogger(getClass()).warn("StarMarket retrying on campaign thread from " + date(book.day),error);
     }
+    // Settlement is already committed. UI failures must not trigger a financial retry.
+    private void notifyPlayer(String type,Runnable send) {
+        try { send.run(); }
+        catch (RuntimeException | LinkageError error) {
+            if (warned.add("notification:"+type))
+                Global.getLogger(getClass()).warn("StarMarket could not display "+type+" notification",error);
+        }
+    }
     private void accept(Worker.Output result) {
         long start = System.nanoTime();
         if (disposed || result.sourceRevision() != book.revision) return;
@@ -326,8 +381,11 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
         next.pending.addAll(book.pending);
         if (next.day == next.pending.get(0).through) next.pending.remove(0);
         long payout = next.wallet-book.wallet;
+        long fired = next.alertCount-book.alertCount;
         publish(next);
-        if (payout > 0 && rules.notify) host.notifyPayment(payout);
+        if (fired>0) notifyPlayer("alert",()->host.notifyAlert(
+                fired==1 ? next.alerts.get(0) : fired+" alerts. See the exchange watchlist."));
+        if (payout>0 && rules.notify) notifyPlayer("payment",()->host.notifyPayment(payout));
         maxApply = Math.max(maxApply,System.nanoTime()-start);
         maxCompute = Math.max(maxCompute,result.nanos());
         if (++batches % 30 == 0 && rules.diagnostics) {
@@ -359,12 +417,18 @@ public final class Campaign implements EveryFrameScript, EconomyTickListener {
     }
     private void publish(Book draft) {
         draft.observations = observations;
+        draft.liveAtLoad = book.liveAtLoad;
         if (draft.stocks.size()>book.stocks.size()) {
             draft.observations=new LinkedHashMap<>(observations);
             Map<String,MarketAPI> markets=new HashMap<>();
             for (Company c : draft.stocks.values()) {
-                if (!observations.containsKey(c.spec.id))
-                    draft.observations.put(c.spec.id,read(c.spec,markets));
+                if (observations.containsKey(c.spec.id)) continue;
+                Signal initial=read(c.spec,markets);
+                // A new charter has no previous position to recheck in command().
+                // Validate its first observation before any credits or state are committed.
+                if (c.spec.founder)
+                    require(!initial.missing && !initial.lost,"Colony unavailable. No charter funds were spent.");
+                draft.observations.put(c.spec.id,initial);
             }
         }
         if (draft.pending.isEmpty()) applySuspensions(draft);

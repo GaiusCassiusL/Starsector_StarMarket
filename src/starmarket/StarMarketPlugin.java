@@ -3,6 +3,7 @@ package starmarket;
 import com.fs.starfarer.api.*;
 import com.fs.starfarer.api.campaign.SectorAPI;
 import starmarket.model.Book;
+import starmarket.ui.ExchangeCommandTab;
 import starmarket.ui.ExchangeIntel;
 
 public final class StarMarketPlugin extends BaseModPlugin {
@@ -33,10 +34,32 @@ public final class StarMarketPlugin extends BaseModPlugin {
         session = new Campaign(config,book);
         sector.addTransientScript(session);
         sector.getListenerManager().addListener(session,true);
-        if (!sector.getIntelManager().hasIntelOfClass(ExchangeIntel.class))
-            sector.getIntelManager().addIntel(new ExchangeIntel(),true);
+        boolean command=installUI(sector,config.useCommandTab);
         Global.getLogger(getClass()).info("[StarMarket] Campaign loaded, newGame=" + newGame +
-            ", companies=" + book.stocks.size() + ", background=" + config.rules.background);
+            ", companies=" + book.stocks.size() + ", background=" + config.rules.background +
+            ", exchange=" + (command ? "Command" : "Intel"));
+    }
+
+    static boolean installUI(SectorAPI sector,boolean preferCommand) {
+        // Load the optional adapter only after checking the enabled mods. Older saves
+        // can have a persistent Intel entry, but the portfolio lives in the Book.
+        boolean command=false;
+        if (preferCommand && Global.getSettings().getModManager().isModEnabled("ashlib")) {
+            try {
+                ExchangeCommandTab.install(sector);
+                command=true;
+            } catch (RuntimeException | LinkageError unavailable) {
+                Global.getLogger(StarMarketPlugin.class).warn("[StarMarket] Using Intel instead of Command",unavailable);
+            }
+        }
+        var intel=sector.getIntelManager();
+        if (command) {
+            for (var entry:new java.util.ArrayList<>(intel.getIntel(ExchangeIntel.class)))
+                intel.removeIntel(entry);
+        } else if (!intel.hasIntelOfClass(ExchangeIntel.class)) {
+            intel.addIntel(new ExchangeIntel(),true);
+        }
+        return command;
     }
 
     static void registerListings(Config config, Book book) {

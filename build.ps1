@@ -31,6 +31,16 @@ try {
     $bin = Join-Path $jdk 'bin'
     $libs = 'starfarer.api.jar','log4j-1.2.9.jar','json.jar','lwjgl.jar','lwjgl_util.jar','xstream-1.4.10.jar'
     $cp = ($libs | ForEach-Object { (Resolve-Path (Join-Path $core $_)).Path }) -join ';'
+    # Compile the optional Command adapter against the installed library. Never bundle it.
+    $ashlib = $env:STARMARKET_ASHLIB
+    if (!$ashlib) {
+        $ashlib = Get-ChildItem -Path (Join-Path $game 'mods/Ashlib*/jars/ashlib.jar') -File |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+    }
+    if (!$ashlib -or !(Test-Path -LiteralPath $ashlib -PathType Leaf)) {
+        throw 'Set STARMARKET_ASHLIB to the path of AshLib 2.3.1 jars/ashlib.jar to compile the Command tab.'
+    }
+    $cp += ";$ashlib"
     $target = Join-Path 'build' ([guid]::NewGuid().ToString('N'))
     $classes = Join-Path $target 'main'
     $testClasses = Join-Path $target 'tests'
@@ -44,7 +54,7 @@ try {
         $tests = @(Get-ChildItem -LiteralPath test -Filter '*.java' -Recurse -File | Select-Object -ExpandProperty FullName)
         & "$bin\javac.exe" --release 17 -encoding UTF-8 -proc:none -classpath "$cp;jars/StarMarket.jar" -d $testClasses @tests
         if ($LASTEXITCODE) { throw 'Test compilation failed' }
-        $opts = @('-ea','--add-opens=java.base/java.util=ALL-UNNAMED','--add-opens=java.base/java.lang.reflect=ALL-UNNAMED','--add-opens=java.base/java.text=ALL-UNNAMED','--add-opens=java.desktop/java.awt.font=ALL-UNNAMED','-cp',"$testClasses;jars/StarMarket.jar;$core\*")
+        $opts = @('-ea','--add-opens=java.base/java.util=ALL-UNNAMED','--add-opens=java.base/java.lang.reflect=ALL-UNNAMED','--add-opens=java.base/java.text=ALL-UNNAMED','--add-opens=java.desktop/java.awt.font=ALL-UNNAMED','-cp',"$testClasses;jars/StarMarket.jar;$core\*;$ashlib")
         foreach ($j in @("$game\jre\bin\java.exe","$bin\java.exe")) {
             & $j @opts starmarket.Tests $game
             if ($LASTEXITCODE) { throw "Tests failed on $j" }

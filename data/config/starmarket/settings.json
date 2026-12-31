@@ -1,5 +1,6 @@
 {
     "background": true,
+    "useCommandTab": true,
     "diagnostics": false,
     "notifyPayments": true,
     "dynamicCompanies": false,
