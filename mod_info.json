@@ -2,7 +2,7 @@
     "id": "starmarket",
     "name": "Sector Exchange",
     "author": "StarMarket Project",
-    "version": {"major":1,"minor":3,"patch":0},
+    "version": {"major":1,"minor":3,"patch":1},
     "gameVersion": "0.98.5a-RC10",
     "description": "Trade shares, earn dividends and finance new ventures. Open Exchange in Command with AshLib enabled, or find Sector Exchange under Trade in Intel. Track companies with watchlists, price alerts, interactive charts and market indices. Optional local listings add companies from your campaign.",
     "jars": ["jars/StarMarket.jar"],
