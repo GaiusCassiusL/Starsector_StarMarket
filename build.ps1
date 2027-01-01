@@ -98,7 +98,7 @@ try {
         $folder = Join-Path $target 'StarMarket'
         New-Item -ItemType Directory -Path "$folder\jars",'dist' -Force | Out-Null
         Copy-Item -LiteralPath 'jars\StarMarket.jar' -Destination "$folder\jars"
-        Copy-Item -LiteralPath 'mod_info.json','starmarket.version','data','README.md','CHANGELOG.md','LICENSE.txt' -Destination $folder -Recurse
+        Copy-Item -LiteralPath 'mod_info.json','icon.png','starmarket.version','data','README.md','CHANGELOG.md','LICENSE.txt' -Destination $folder -Recurse
         $version = Confirm-StarMarketVersion $folder
         $archive = Join-Path $PSScriptRoot "dist\StarMarket-$version.zip"
         Compress-Archive -LiteralPath $folder -DestinationPath $archive -Force
