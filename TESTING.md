@@ -1,4 +1,6 @@
-# Sector Exchange 1.3.1 verification
+# Sector Exchange 1.3.2 verification
+
+Version 1.3.2 includes a 256 × 256 PNG icon at the root of the mod folder for TriOS. The gameplay and save format are unchanged from 1.3.1.
 
 Version 1.3.1 adds TriOS update metadata to the 1.3.0 release. Both use the gameplay and UI code from the final 1.2.0 test build (`137067f3`). The live campaign observations below were recorded during the 1.2.0 test series.
 

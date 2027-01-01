@@ -1,5 +1,10 @@
 # Sector Exchange release notes
 
+## 1.3.2
+
+- TriOS now shows a dedicated Sector Exchange icon in the mod list.
+- Gameplay and the save format are unchanged from 1.3.1.
+
 ## 1.3.1
 
 - TriOS can now check for updates, download the compiled release ZIP and display the changelog.
