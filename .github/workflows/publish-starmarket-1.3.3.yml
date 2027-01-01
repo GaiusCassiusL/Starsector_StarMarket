@@ -1,0 +1,52 @@
+name: Publish StarMarket 1.3.3
+on:
+  push:
+    branches: [automation/publish-starmarket-1.3.3]
+
+permissions:
+  contents: write
+
+concurrency: publish-starmarket-1.3.3
+
+jobs:
+  publish:
+    if: github.repository == 'GaiusCassiusL/Starsector_StarMarket'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TARGET: '5847bf7ce0364b397723fba83206e200ebc0d6e6'
+      ASSET: 'StarMarket-1.3.3.zip'
+      SHA256: '2cc0dae9e7dba2093f3485f17edb68a785f3b9004123837f375db8fc062087cc'
+    steps:
+      - name: Verify release source and tested package
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/release/starmarket-1.3.3" --jq '.sha')" = "$TARGET"
+          gh api "repos/$GH_REPO/contents/$ASSET?ref=$GITHUB_SHA" --jq .content | base64 --decode > "$ASSET"
+          echo "$SHA256  $ASSET" | sha256sum --check
+          unzip -tq "$ASSET"
+          unzip -p "$ASSET" StarMarket/mod_info.json | jq -e '.id=="starmarket" and .author=="Gaius Cassius" and .version=={"major":1,"minor":3,"patch":3}'
+          unzip -p "$ASSET" StarMarket/starmarket.version | jq -e '.modVersion=={"major":1,"minor":3,"patch":3} and .directDownloadURL=="https://github.com/GaiusCassiusL/Starsector_StarMarket/releases/download/v1.3.3/StarMarket-1.3.3.zip"'
+          for item in icon.png jars/StarMarket.jar; do
+            unzip -p "$ASSET" "StarMarket/$item" > check-file
+            test -s check-file
+          done
+      - name: Publish the verified ZIP as Latest
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'RELEASE_NOTES'
+          Sector Exchange now credits **Gaius Cassius** in TriOS and the Starsector launcher. Gameplay and the save format are unchanged from 1.3.2.
+
+          **Starsector 0.98.5a-RC10** · No additional mods required.
+
+          Update through TriOS or download **StarMarket-1.3.3.zip** under Assets and extract the StarMarket folder into your game's `mods` directory. The source archives omit the compiled JAR.
+
+          With AshLib enabled, open **Command → Exchange**. Otherwise, open **Intel → Trade → Sector Exchange**.
+          RELEASE_NOTES
+          gh release create v1.3.3 "$ASSET" --target "$TARGET" --title 'StarMarket 1.3.3 — Corrected author credit' --notes-file notes.md --latest
+          gh release download v1.3.3 --pattern "$ASSET" --dir verified
+          echo "$SHA256  verified/$ASSET" | sha256sum --check
