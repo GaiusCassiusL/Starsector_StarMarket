@@ -1,4 +1,6 @@
-# Sector Exchange 1.3.2
+# Sector Exchange 1.3.3
+
+By **Gaius Cassius**
 
 A Starsector **0.98.5a-RC10** campaign mod. Buy shares in 32 fictional businesses, earn dividends, subscribe to capital projects, and start a freight company at a colony you own. No additional mods are required.
 
@@ -16,13 +18,13 @@ To keep using Intel with AshLib enabled, set `useCommandTab` to `false` in `data
 
 TriOS reads `data/config/version/version_files.csv` and `starmarket.version` to check GitHub for newer releases and download the compiled ZIP. The packaged `icon.png` identifies Sector Exchange in the TriOS mod list. No in-game update plugin is required.
 
-If you installed the original 1.3.0 ZIP, install [StarMarket-1.3.2.zip](https://github.com/GaiusCassiusL/Starsector_StarMarket/releases/download/v1.3.2/StarMarket-1.3.2.zip) manually once, then refresh your mod list in TriOS. If you already added the TriOS update files to 1.3.0, you can update directly through TriOS.
+If you installed the original 1.3.0 ZIP, install [StarMarket-1.3.3.zip](https://github.com/GaiusCassiusL/Starsector_StarMarket/releases/download/v1.3.3/StarMarket-1.3.3.zip) manually once, then refresh your mod list in TriOS. If you already added the TriOS update files to 1.3.0, you can update directly through TriOS.
 
 ### Save compatibility
 
 Keep the mod installed on saves that use it. The campaign stores the financial state and, when using Intel, the exchange entry. Selling your positions does not remove those references. Return to a pre-installation save to play without the mod.
 
-Back up older campaigns before loading them with 1.3.2. The game may show a version warning. Existing positions, subscriptions and price history carry over. Saves from 1.3.1, 1.3.0 and the final 1.2.0 test build already use the same save format. When upgrading from 1.1.x or earlier, the index, watchlist, portfolio and company news histories start with the upgrade. Annual totals start with the recorded months in the open quarter. Upgrading from 1.0.0 also adds 24 companies at their reference prices. Keep your earlier save if you might return to an older mod version.
+Back up older campaigns before loading them with 1.3.3. The game may show a version warning. Existing positions, subscriptions and price history carry over. Saves from 1.3.0 through 1.3.2 and the final 1.2.0 test build already use the same save format. When upgrading from 1.1.x or earlier, the index, watchlist, portfolio and company news histories start with the upgrade. Annual totals start with the recorded months in the open quarter. Upgrading from 1.0.0 also adds 24 companies at their reference prices. Keep your earlier save if you might return to an older mod version.
 
 If an older campaign missed a quarter close, the upgrade retains the latest verifiable monthly statement from the current quarter. A repaired quarterly report can cover fewer than three months.
 
@@ -171,6 +173,6 @@ From a source checkout on Windows, use PowerShell 7 and a JDK supporting `--rele
 .\build.ps1 -Package
 ```
 
-Building the Command adapter requires AshLib at compile time. The script looks for `mods/Ashlib*/jars/ashlib.jar` under the game directory. Set `STARMARKET_ASHLIB` to the full path of the JAR to choose a specific installation. The ZIP excludes AshLib, game libraries and all tests. It is written to `dist/StarMarket-1.3.2.zip`.
+Building the Command adapter requires AshLib at compile time. The script looks for `mods/Ashlib*/jars/ashlib.jar` under the game directory. Set `STARMARKET_ASHLIB` to the full path of the JAR to choose a specific installation. The ZIP excludes AshLib, game libraries and all tests. It is written to `dist/StarMarket-1.3.3.zip`.
 
 For a new release, update the version in `mod_info.json` and `starmarket.version` together. Set `directDownloadURL` to the compiled `StarMarket-X.Y.Z.zip` asset on the corresponding `vX.Y.Z` release. TriOS reads the manifest on `main`, so have the asset available before advertising the new version there.

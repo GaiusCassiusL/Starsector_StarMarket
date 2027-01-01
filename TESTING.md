@@ -1,4 +1,6 @@
-# Sector Exchange 1.3.2 verification
+# Sector Exchange 1.3.3 verification
+
+For 1.3.3, check that the packaged `mod_info.json` lists `Gaius Cassius` as the author and that the TriOS download link points to `StarMarket-1.3.3.zip`. The compiled classes should match 1.3.2.
 
 Version 1.3.2 includes a 256 × 256 PNG icon at the root of the mod folder for TriOS. The gameplay and save format are unchanged from 1.3.1.
 

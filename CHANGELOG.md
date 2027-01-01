@@ -1,5 +1,10 @@
 # Sector Exchange release notes
 
+## 1.3.3
+
+- Sector Exchange now credits **Gaius Cassius** in TriOS and the Starsector launcher.
+- Gameplay and the save format are unchanged from 1.3.2.
+
 ## 1.3.2
 
 - TriOS now shows a dedicated Sector Exchange icon in the mod list.
